@@ -30,7 +30,7 @@ export function TopicDialog({ user, subject, data, action, onClose }: SubjectWor
       await saveNote(topic, text);
     })} submitLabel="Save note"
     onRemove={topic.note && (() => save(['notes'], () => saveNote(topic, '')))} removeLabel="Delete note">
-    <label className="field">Your notes<Textarea rows={8} required maxLength={20000} value={text} onChange={e => setText(e.target.value)} /></label>
+    <div className="field"><label htmlFor="topic-notes">Your notes</label><Textarea id="topic-notes" rows={8} required maxLength={20000} value={text} onChange={e => setText(e.target.value)} /></div>
   </StudyDialog>;
   return <StudyDialog {...common} title={topic ? 'Edit outcome' : 'Add outcome'} description={topic ? chapter : subject.name}
     onSave={() => save(['nodes'], () => topic ? updateOutcome(topic, title) :

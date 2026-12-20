@@ -80,11 +80,8 @@ export function UserAccountMenu() {
           className="h-9 w-9 rounded-full"
           aria-label="Open account menu"
         >
-          <Avatar className="h-8 w-8">
-            <AvatarFallback className="bg-primary/10 text-xs font-semibold text-primary">
-              {account.initials}
-            </AvatarFallback>
-          </Avatar>
+          <span aria-hidden="true" data-initials={account.initials}
+            className="grid size-8 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary before:content-[attr(data-initials)]" />
         </Button>
       </DropdownMenuTrigger>
 
