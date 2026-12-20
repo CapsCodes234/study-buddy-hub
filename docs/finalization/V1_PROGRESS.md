@@ -1,5 +1,13 @@
 # V1 progress
 
+## Resumed 20 December 2026, 15:54 UTC
+
+The [standing usage protocol](V1_EXECUTION_PLAN.md) applies to every subsequent session. Track the lowest remaining allowance. Begin shutdown at 20%, checkpoint only at 15%, and end before the 9% hard stop.
+
+- Recovered a clean `codex/v1-finalization` at `b654509`, synchronized with [PR #5](https://github.com/CapsCodes234/study-buddy-hub/pull/5). The previously interrupted local browser suite had actually passed both tests, including account isolation and synthetic cleanup. [GitHub CI](https://github.com/CapsCodes234/study-buddy-hub/actions/runs/50618140396) passed. Vercel preview `dpl_CnaJF5Mo6yLAVmVmDHwMkJ7ZtkKz` was READY on that SHA, with HTTP 200 including a subject deep link. Main and production were still at `b40f051`.
+- Both existing local stacks were healthy without any restart. Auth, REST and Storage returned HTTP 200. PostgreSQL accepted connections on both stacks. The local servers on 8080 and 4173 responded. Both databases and the scoped hosted history reported 17 migrations. No pending migration, checkout or deployment was found.
+- Began an isolated clean installation and audits in `.qa/release-v1-20261220` using the tracked lockfile. Next verify registration and recovery with the QA mailbox on 55324, backup import, production build and PWA behavior, then perform scoped preview QA and the remaining release gates. No hosted writes at this checkpoint.
+
 ## 19 December 2026 UTC
 
 - Fetched and compared main, confirmed the live SHA, created `codex/v1-finalization` and verified the service identities. See [baseline](V1_BASELINE_AUDIT.md).
