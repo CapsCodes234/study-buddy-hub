@@ -25,7 +25,8 @@ export function useUserSubjects() {
     enabled: !!userId, // Only fetch when authenticated
     staleTime: 30_000,
     networkMode: 'always',
-    retry: false,
+    retry: count => navigator.onLine && count < 1,
+    retryDelay: 500,
     gcTime: 5 * 60 * 1000, // 5 minutes
   });
 }

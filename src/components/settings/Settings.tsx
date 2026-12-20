@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { SubjectManageSection } from '@/components/subjects/SubjectManageSection';
 import { SubjectThemeSettings } from './SubjectThemeSettings';
+import { LegacyImport } from './LegacyImport';
 
 function Profile() {
   const {user, profile, updateName} = useAuth();
@@ -74,6 +75,7 @@ export default function Settings(props: Workspace) {
           <p>Changes are saved to your account when you’re online. Sign out before sharing this device. Appearance preferences remain on this browser.</p>
           <p>Download a private JSON copy of active subjects and study records. Restore archived subjects first to include them. Keep the file safe.</p>
           <Button variant="outline" onClick={() => exportRecords(props)}><Download />Export study data</Button>
+          <LegacyImport {...props} />
           <details>
             <summary className="cursor-pointer font-medium">Request account deletion</summary>
             <p className="mt-3">Export anything you want to keep. Request a private deletion channel from the <a className="underline" href="https://github.com/CapsCodes234/study-buddy-hub/issues/new" rel="noreferrer" target="_blank">project maintainer</a>. The issue is public. Only write “Please provide a private account deletion channel”.</p>

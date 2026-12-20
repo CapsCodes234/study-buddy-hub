@@ -51,7 +51,8 @@ function useTable<K extends keyof StudyData>(user: string, table: K) {
     enabled: Boolean(user),
     staleTime: 30_000,
     networkMode: 'always',
-    retry: false,
+    retry: count => navigator.onLine && count < 1,
+    retryDelay: 500,
   });
 }
 
