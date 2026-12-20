@@ -379,7 +379,7 @@ export const importFromJSON = (jsonString: string, existingState?: AppState): Im
     // Validate against Zod schema
     const validation = appStateSchema.safeParse(appStateData);
     if (!validation.success) {
-      const errorMessage = validation.error.errors
+      const errorMessage = validation.error.issues
         .map(e => `${e.path.join('.')}: ${e.message}`)
         .join('; ');
       

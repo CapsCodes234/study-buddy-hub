@@ -6,3 +6,4 @@
 - Never infer ownership from the active account on a shared device. Keep legacy data intact and out of the normal read path.
 - Target the production Node 24 line for CI. Validate the actual TypeScript projects and keep compiler checks enabled.
 - Prefer explicit online writes and deterministic study guidance. Local mocks, example curricula and unverified grade predictions cannot substitute for real student data.
+- Catalogue labels identify the qualification and subject. The included development sections are fixtures, so personal outcomes and imported CSV rows populate study progress. Store chapter, subtopic and outcome rows together in a single insert, and use the database RPCs for versioned confidence, notes and soft deletion.
