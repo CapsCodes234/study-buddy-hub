@@ -25,7 +25,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import AuthPage from "@/pages/Auth";
 import NotFound from "@/pages/NotFound";
-import ThemeDemo from "@/pages/ThemeDemo";
+import { useAuth } from "@/features/auth/useAuth";
+import PasswordReset from "@/pages/PasswordReset";
 
 const queryClient = new QueryClient();
 const Index = lazy(() => import("@/pages/Index"));
@@ -36,9 +37,10 @@ function DeferredPage({ children }: { children: React.ReactNode }) {
 }
 
 function AuthenticatedIndex() {
+  const { user } = useAuth();
   return (
     <DeferredPage>
-      <Index />
+      <Index key={user?.id} />
     </DeferredPage>
   );
 }
@@ -52,8 +54,14 @@ function ProtectedSubjectRoutes() {
 }
 
 export function AppRoutes() {
+  const { user, recovering } = useAuth();
+  const location = useLocation();
+  if (recovering && location.pathname !== "/reset-password") {
+    return <Navigate to="/reset-password" replace />;
+  }
   return (
     <Routes>
+      <Route path="/reset-password" element={<PasswordReset key={user?.id ?? "guest"} />} />
       <Route
         path="/"
         element={
@@ -86,7 +94,6 @@ export function AppRoutes() {
           <Route path="/:subjectId/syllabus" element={<AuthenticatedIndex />} />
           <Route path="/:subjectId/papers" element={<AuthenticatedIndex />} />
 
-          <Route path="/theme-demo" element={<ThemeDemo />} />
           <Route path="*" element={<NotFound />} />
         </Route>
       </Route>

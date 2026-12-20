@@ -11,6 +11,7 @@ describe('mapUserSubjectToSubject', () => {
       userSubject: {
         id: 'user-subject-1',
         user_id: 'user-1',
+        client_operation_id: null,
         catalogue_subject_id: 'catalogue-1',
         custom_subject_id: null,
         syllabus_version_id: 'syllabus-1',
@@ -23,6 +24,8 @@ describe('mapUserSubjectToSubject', () => {
         version: 1,
       },
       catalogueSubject: {
+        qualification_id: 'qualification-1',
+        description: null,
         id: 'catalogue-1',
         name: 'Mathematics',
         slug: 'mathematics',
@@ -53,6 +56,7 @@ describe('mapUserSubjectToSubject', () => {
       userSubject: {
         id: 'user-subject-1',
         user_id: 'user-1',
+        client_operation_id: null,
         catalogue_subject_id: 'catalogue-1',
         custom_subject_id: null,
         syllabus_version_id: null,
@@ -65,6 +69,8 @@ describe('mapUserSubjectToSubject', () => {
         version: 1,
       },
       catalogueSubject: {
+        qualification_id: 'qualification-1',
+        description: null,
         id: 'catalogue-1',
         name: 'Mathematics',
         slug: 'mathematics',
@@ -85,6 +91,7 @@ describe('mapUserSubjectToSubject', () => {
       userSubject: {
         id: 'user-subject-1',
         user_id: 'user-1',
+        client_operation_id: null,
         catalogue_subject_id: null,
         custom_subject_id: 'custom-1',
         syllabus_version_id: null,
@@ -100,6 +107,7 @@ describe('mapUserSubjectToSubject', () => {
       customSubject: {
         id: 'custom-1',
         user_id: 'user-1',
+        client_operation_id: null,
         name: 'Computer Science',
         code: null,
         qualification_label: 'A-Level',
@@ -125,6 +133,7 @@ describe('mapUserSubjectToSubject', () => {
       userSubject: {
         id: 'user-subject-1',
         user_id: 'user-1',
+        client_operation_id: null,
         catalogue_subject_id: null,
         custom_subject_id: null,
         syllabus_version_id: null,
@@ -153,6 +162,7 @@ describe('mapUserSubjectsToSubjects', () => {
         userSubject: {
           id: 'user-subject-2',
           user_id: 'user-1',
+          client_operation_id: null,
           catalogue_subject_id: 'catalogue-2',
           custom_subject_id: null,
           syllabus_version_id: null,
@@ -165,6 +175,8 @@ describe('mapUserSubjectsToSubjects', () => {
           version: 1,
         },
         catalogueSubject: {
+          qualification_id: 'qualification-1',
+          description: null,
           id: 'catalogue-2',
           name: 'Physics',
           slug: 'physics',
@@ -179,6 +191,7 @@ describe('mapUserSubjectsToSubjects', () => {
         userSubject: {
           id: 'user-subject-1',
           user_id: 'user-1',
+          client_operation_id: null,
           catalogue_subject_id: 'catalogue-1',
           custom_subject_id: null,
           syllabus_version_id: null,
@@ -191,6 +204,8 @@ describe('mapUserSubjectsToSubjects', () => {
           version: 1,
         },
         catalogueSubject: {
+          qualification_id: 'qualification-1',
+          description: null,
           id: 'catalogue-1',
           name: 'Mathematics',
           slug: 'mathematics',

@@ -65,13 +65,9 @@ export function UserAccountMenu() {
     try {
       await signOut();
       navigate('/login', { replace: true });
-    } catch (error) {
+    } catch {
       setSigningOut(false);
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : 'Unable to sign out. Please try again.',
-      );
+      toast.error('Unable to sign out. Check your connection and try again.');
     }
   };
 
@@ -84,11 +80,8 @@ export function UserAccountMenu() {
           className="h-9 w-9 rounded-full"
           aria-label="Open account menu"
         >
-          <Avatar className="h-8 w-8">
-            <AvatarFallback className="bg-primary/10 text-xs font-semibold text-primary">
-              {account.initials}
-            </AvatarFallback>
-          </Avatar>
+          <span aria-hidden="true" data-initials={account.initials}
+            className="grid size-8 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary before:content-[attr(data-initials)]" />
         </Button>
       </DropdownMenuTrigger>
 

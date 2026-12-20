@@ -273,17 +273,3 @@ export function parseAIResponse<T>(text: string): T {
     );
   }
 }
-
-/**
- * Create AI Provider instance (for custom configurations)
- */
-export function createAIProvider(
-  provider: 'openrouter' | 'openai' | 'mock' = 'mock',
-  apiKey?: string
-): AIProvider {
-  if (provider === 'mock' || !apiKey) {
-    return new MockAIProvider();
-  }
-
-  return new OpenAICompatibleProvider(apiKey, provider);
-}

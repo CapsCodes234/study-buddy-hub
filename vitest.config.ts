@@ -5,6 +5,10 @@ import path from 'path';
 export default defineConfig({
   plugins: [react()],
   test: {
+    // DOM startup competes with Docker and browser workers on development hosts.
+    maxWorkers: 2,
+    testTimeout: 20000,
+    include: ['src/**/*.{test,spec}.{ts,tsx}'],
     globals: true,
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],

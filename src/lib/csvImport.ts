@@ -32,35 +32,40 @@ const normalizeHeader = (value: string): string => {
     .replace(/^_+|_+$/g, '');
 };
 
-const parseCSVLine = (line: string): string[] => {
-  const cells: string[] = [];
-  let current = '';
-  let inQuotes = false;
-
-  for (let i = 0; i < line.length; i++) {
-    const char = line[i];
-
-    if (char === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        current += '"';
-        i++;
-      } else {
-        inQuotes = !inQuotes;
+/** Preserve quoted commas, line breaks and escaped quotes. Reject ambiguous quoting. */
+function parseRows(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let quoted = false;
+  let closed = false;
+  for (let i = 0; i <= text.length; i++) {
+    const char = text[i] ?? '\n';
+    if (quoted) {
+      if (char !== '"') field += char;
+      else if (text[i + 1] === '"') { field += '"'; i++; }
+      else { quoted = false; closed = true; }
+    } else if (char === ',' || char === '\n') {
+      row.push(field.trim());
+      field = '';
+      closed = false;
+      if (char === '\n') {
+        if (row.some(Boolean)) rows.push(row);
+        row = [];
       }
-    } else if (char === ',' && !inQuotes) {
-      cells.push(current.trim());
-      current = '';
-    } else {
-      current += char;
-    }
+    } else if (char === '"' && !field.trim() && !closed) {
+      quoted = true;
+      field = '';
+    } else if (char === '"' || (closed && char.trim())) {
+      throw new Error('Invalid CSV quoting.');
+    } else field += char;
   }
-
-  cells.push(current.trim());
-  return cells;
-};
+  if (quoted) throw new Error('Unclosed quote.');
+  return rows;
+}
 
 const buildHeaderIndex = (headers: string[]): Record<string, number> => {
-  const index: Record<string, number> = {};
+  const index: Record<string, number> = Object.create(null);
   headers.forEach((h, i) => {
     const normalized = normalizeHeader(h);
     if (normalized) index[normalized] = i;
@@ -82,34 +87,28 @@ const getCellByHeader = (
   return '';
 };
 
-const parseIntSafe = (value: string): number => {
-  const n = parseInt(value, 10);
-  return Number.isFinite(n) ? n : 0;
-};
+function decimal(value: string) {
+  return /^\d+(?:\.\d{1,2})?$/.test(value) ? Number(value) : NaN;
+}
 
-const parseFloatSafe = (value: string): number => {
-  const n = parseFloat(value);
-  return Number.isFinite(n) ? n : 0;
-};
-
-/**
- * Parse CSV and detect type based on headers.
- * Filters A2-level rows if level column present.
- */
 export function parseCSV(csvText: string, subjectId: string): CSVImportResult {
   void subjectId;
-
-  const lines = csvText
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
-
+  const failure = (message: string) => ({ syllabus: [], components: [], errors: [message], warnings: [] });
+  if (csvText.length > 2_000_000) return failure('Use a CSV smaller than 2 MB.');
+  let lines: string[][];
+  try { lines = parseRows(csvText.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')); }
+  catch { return failure('Check quotes and commas in your CSV.'); }
+  if (lines.length > 1001) return failure('Import up to 1,000 rows at a time.');
   if (lines.length === 0) {
     return { syllabus: [], components: [], errors: ['CSV is empty'], warnings: [] };
   }
 
-  const headerCells = parseCSVLine(lines[0]);
+  const headerCells = lines[0];
   const headers = headerCells.map((h) => normalizeHeader(h));
+  if (new Set(headers).size !== headers.length) return failure('Remove duplicate headers.');
+  if (lines.length < 2) return failure('Add at least one row below the headers.');
+  const uneven = lines.findIndex(row => row.length !== headerCells.length);
+  if (uneven !== -1) return failure('Check the number of columns in row ' + (uneven + 1) + '.');
   const headerIndex = buildHeaderIndex(headerCells);
 
   const result: CSVImportResult = {
@@ -122,7 +121,7 @@ export function parseCSV(csvText: string, subjectId: string): CSVImportResult {
   const isSyllabus = headers.some((h) =>
     h.includes('main_topic') || h === 'maintopic' || h.includes('subtopic')
   );
-  const isComponents = headers.some((h) =>
+  const isComponents = !isSyllabus && headers.some((h) =>
     h.includes('component_name') || h === 'componentname' || h.includes('total_marks')
   );
 
@@ -134,24 +133,17 @@ export function parseCSV(csvText: string, subjectId: string): CSVImportResult {
   }
 
   if (isSyllabus) {
-    const levelKeyPresent = headers.includes('level');
+
 
     for (let i = 1; i < lines.length; i++) {
-      const cells = parseCSVLine(lines[i]);
+      const cells = lines[i];
       if (cells.length === 0) continue;
 
       const level = getCellByHeader(cells, headerIndex, ['level']);
-      if (levelKeyPresent && level) {
-        const lc = level.toLowerCase();
-        if (!lc.includes('a2') && !lc.includes('a_level') && !lc.includes('a level')) {
-          continue;
-        }
-      }
-
       const mainTopic = getCellByHeader(cells, headerIndex, ['main_topic', 'main topic', 'maintopic']);
       const subtopic = getCellByHeader(cells, headerIndex, ['subtopic', 'sub topic', 'sub_topic']);
       const bulletText = getCellByHeader(cells, headerIndex, [
-        'bullet',
+        'bullet', 'bullettext', 'bullet_text',
         'bullet_point',
         'bullet point text',
         'learning_outcome',
@@ -160,7 +152,7 @@ export function parseCSV(csvText: string, subjectId: string): CSVImportResult {
       ]);
 
       if (!mainTopic || !bulletText) {
-        result.warnings.push(`Row ${i + 1}: Missing main topic or bullet text, skipped`);
+        result.errors.push(`Row ${i + 1} needs a main topic and learning outcome.`);
         continue;
       }
 
@@ -178,25 +170,27 @@ export function parseCSV(csvText: string, subjectId: string): CSVImportResult {
 
   if (isComponents) {
     for (let i = 1; i < lines.length; i++) {
-      const cells = parseCSVLine(lines[i]);
+      const cells = lines[i];
       if (cells.length === 0) continue;
 
       const componentName = getCellByHeader(cells, headerIndex, ['component_name', 'component name', 'componentname']);
-      const totalMarks = parseIntSafe(
+      const totalMarks = decimal(
         getCellByHeader(cells, headerIndex, ['total_marks', 'total marks', 'totalmarks'])
       );
 
-      if (!componentName || totalMarks <= 0) {
-        result.warnings.push(`Row ${i + 1}: Missing component name or zero marks, skipped`);
+      const minutes = getCellByHeader(cells, headerIndex, ['duration', 'duration_min', 'durationmin']);
+      const weight = getCellByHeader(cells, headerIndex, ['weighting', 'weighting_percent', 'weightingpercent', 'weight']);
+      const durationMin = minutes ? decimal(minutes) : 0;
+      const weightingPercent = weight ? decimal(weight) : 0;
+      if (!componentName || componentName.length > 160 || !(totalMarks > 0 && totalMarks <= 999999.99)
+          || (minutes && (!Number.isInteger(durationMin) || durationMin < 1 || durationMin > 1440))
+          || !(weightingPercent >= 0 && weightingPercent <= 100)) {
+        result.errors.push(`Check the component, marks, duration and weighting on row ${i + 1}.`);
         continue;
       }
-
       result.components.push({
-        componentName,
-        paperCode: getCellByHeader(cells, headerIndex, ['paper_code', 'paper code', 'papercode']),
-        durationMin: parseIntSafe(getCellByHeader(cells, headerIndex, ['duration', 'duration_min', 'duration (min)', 'duration min'])),
-        totalMarks,
-        weightingPercent: parseFloatSafe(getCellByHeader(cells, headerIndex, ['weighting', 'weighting_percent', 'weighting (%)', 'weight'])),
+        componentName, totalMarks, durationMin, weightingPercent,
+        paperCode: getCellByHeader(cells, headerIndex, ['paper_code', 'papercode']),
       });
     }
   }

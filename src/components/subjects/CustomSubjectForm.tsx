@@ -20,6 +20,7 @@ export interface CustomSubjectFormValues {
 }
 
 interface CustomSubjectFormProps {
+  initial?: CustomSubjectFormValues;
   onSubmit: (values: CustomSubjectFormValues) => Promise<void> | void;
   isSubmitting: boolean;
   onCancel?: () => void;
@@ -27,21 +28,22 @@ interface CustomSubjectFormProps {
 }
 
 export function CustomSubjectForm({
+  initial,
   onSubmit,
   isSubmitting,
   onCancel,
   submitButtonText = 'Add Custom Subject',
 }: CustomSubjectFormProps) {
-  const [name, setName] = useState('');
-  const [code, setCode] = useState('');
-  const [qualificationLabel, setQualificationLabel] = useState('');
-  const [description, setDescription] = useState('');
+  const [name, setName] = useState(initial?.name ?? '');
+  const [code, setCode] = useState(initial?.code ?? '');
+  const [qualificationLabel, setQualificationLabel] = useState(initial?.qualificationLabel ?? '');
+  const [description, setDescription] = useState(initial?.description ?? '');
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
 
-    if (!name.trim()) {
-      toast.error('Subject name is required');
+    if (name.trim().length < 2 || name.trim().length > 120) {
+      toast.error('Enter a subject name between 2 and 120 characters.');
       return;
     }
 
@@ -69,6 +71,7 @@ export function CustomSubjectForm({
         <Label htmlFor="custom-name">Subject Name *</Label>
         <Input
           id="custom-name"
+          minLength={2} maxLength={120}
           placeholder="e.g., Computer Science"
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -80,6 +83,7 @@ export function CustomSubjectForm({
         <Label htmlFor="custom-code">Subject Code (optional)</Label>
         <Input
           id="custom-code"
+          maxLength={64}
           placeholder="e.g., 9618"
           value={code}
           onChange={(e) => setCode(e.target.value)}
@@ -87,9 +91,10 @@ export function CustomSubjectForm({
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="custom-qualification">Qualification (optional)</Label>
+        <Label htmlFor="custom-qualification">Qualification and board (optional)</Label>
         <Input
           id="custom-qualification"
+          maxLength={120}
           placeholder="e.g., A-Level, IB"
           value={qualificationLabel}
           onChange={(e) => setQualificationLabel(e.target.value)}
@@ -100,13 +105,14 @@ export function CustomSubjectForm({
         <Label htmlFor="custom-description">Description (optional)</Label>
         <Input
           id="custom-description"
+          maxLength={1000}
           placeholder="Brief description of the subject"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
         />
       </div>
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button
           type="submit"
           disabled={isSubmitting}
@@ -115,7 +121,7 @@ export function CustomSubjectForm({
           {isSubmitting ? (
             <>
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Adding...
+              Saving…
             </>
           ) : (
             <>

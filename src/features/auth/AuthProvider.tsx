@@ -1,24 +1,14 @@
 import {
-  createContext,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
+  createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode,
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
-import { useQueryClient } from '@tanstack/react-query';
-
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import type { Database } from '@/integrations/supabase/types';
 import { subjectQueryKeys } from '@/features/subjects/queryKeys';
 
 export type Profile = Database['public']['Tables']['profiles']['Row'];
-
-export type SignUpResult = {
-  requiresEmailConfirmation: boolean;
-};
+export type SignUpResult = { requiresEmailConfirmation: boolean };
 
 export type AuthContextValue = {
   session: Session | null;
@@ -27,290 +17,131 @@ export type AuthContextValue = {
   loading: boolean;
   profileLoading: boolean;
   profileError: string | null;
+  recovering: boolean;
+  explicitSignOut?: boolean;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (
-    email: string,
-    password: string,
-    displayName?: string,
-  ) => Promise<SignUpResult>;
+  signUp: (email: string, password: string, displayName?: string) => Promise<SignUpResult>;
   signOut: () => Promise<void>;
+  requestReset: (email: string) => Promise<void>;
+  updatePassword: (password: string) => Promise<void>;
   refreshProfile: () => Promise<Profile | null>;
+  updateName: (name: string) => Promise<Profile>;
   completeOnboarding: () => Promise<Profile>;
 };
 
-export const AuthContext = createContext<AuthContextValue | undefined>(
-  undefined,
-);
-
-type AuthProviderProps = {
-  children: ReactNode;
-};
+export const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 async function fetchProfile(userId: string): Promise<Profile> {
-  const { data, error } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('user_id', userId)
-    .single();
-
-  if (error) {
-    throw error;
-  }
-
+  const { data, error } = await supabase.from('profiles').select('*').eq('user_id', userId).single();
+  if (error) throw error;
   return data;
 }
 
-export function AuthProvider({ children }: AuthProviderProps) {
+async function signIn(email: string, password: string) {
+  const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+  if (error) throw error;
+}
+
+async function signUp(email: string, password: string, displayName?: string) {
+  const { data, error } = await supabase.auth.signUp({
+    email: email.trim(), password,
+    options: {
+      emailRedirectTo: window.location.origin + '/',
+      data: displayName?.trim() ? { display_name: displayName.trim() } : {},
+    },
+  });
+  if (error) throw error;
+  return { requiresEmailConfirmation: data.session === null };
+}
+
+async function requestReset(email: string) {
+  const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+    redirectTo: window.location.origin + '/reset-password',
+  });
+  if (error) throw error;
+}
+
+async function signOut() {
+  const { error } = await supabase.auth.signOut({ scope: 'local' });
+  if (error) throw error;
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [profileLoading, setProfileLoading] = useState(false);
-  const [profileError, setProfileError] = useState<string | null>(null);
-  const queryClient = useQueryClient();
-  const previousUserIdRef = useRef<string | null>(null);
+  const [recovering, setRecovering] = useState(false);
+  const currentId = useRef<string | null>(null);
+  const explicit = useRef(false);
+  const [explicitSignOut, setExplicitSignOut] = useState(false);
+  const client = useQueryClient();
+  const userId = session?.user.id;
+  const profile = useQuery({
+    queryKey: ['profile', userId],
+    queryFn: () => fetchProfile(userId!),
+    enabled: !!userId,
+    networkMode: 'always',
+    retry: false,
+    staleTime: 60_000,
+  });
 
   useEffect(() => {
-    let active = true;
-
-    const restoreSession = async () => {
-      const {
-        data: { session: restoredSession },
-        error,
-      } = await supabase.auth.getSession();
-
-      if (!active) {
-        return;
+    // INITIAL_SESSION, sign-in and token refresh share a single ordered source.
+    // An independent getSession request could overwrite a newer auth event.
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, next) => {
+      const before = currentId.current;
+      const after = next?.user.id ?? null;
+      currentId.current = after;
+      setExplicitSignOut(!after && explicit.current);
+      if (after) explicit.current = false;
+      if (before && before !== after) {
+        client.removeQueries({ queryKey: subjectQueryKeys.user(before) });
+        client.removeQueries({ queryKey: ['profile', before] });
+        client.removeQueries({ queryKey: ['study', before] });
       }
-
-      if (error) {
-        console.error('Unable to restore Supabase session:', error);
-        setSession(null);
-      } else {
-        setSession(restoredSession);
-      }
-
-      setLoading(false);
-    };
-
-    void restoreSession();
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (!active) {
-        return;
-      }
-
-      setSession(nextSession);
+      if (event === 'PASSWORD_RECOVERY') setRecovering(true);
+      else if (!next || before !== after) setRecovering(false);
+      setSession(next);
       setLoading(false);
     });
+    return () => subscription.unsubscribe();
+  }, [client]);
 
-    return () => {
-      active = false;
-      subscription.unsubscribe();
-    };
-  }, []);
+  const updatePassword = useCallback(async (password: string) => {
+    if (!userId || userId !== currentId.current) throw new Error('Sign in again.');
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) throw error;
+    setRecovering(false);
+  }, [userId]);
 
-  useEffect(() => {
-    let active = true;
-    const userId = session?.user.id;
-
-    if (!userId) {
-      setProfile(null);
-      setProfileError(null);
-      setProfileLoading(false);
-
-      // Clear user-specific query data on logout
-      if (previousUserIdRef.current) {
-        queryClient.removeQueries({ queryKey: subjectQueryKeys.user(previousUserIdRef.current) });
-        queryClient.removeQueries({ queryKey: subjectQueryKeys.userArchived(previousUserIdRef.current) });
-        previousUserIdRef.current = null;
-      }
-
-      return () => {
-        active = false;
-      };
-    }
-
-    // Clear previous user's data when user changes
-    if (previousUserIdRef.current && previousUserIdRef.current !== userId) {
-      queryClient.removeQueries({ queryKey: subjectQueryKeys.user(previousUserIdRef.current) });
-      queryClient.removeQueries({ queryKey: subjectQueryKeys.userArchived(previousUserIdRef.current) });
-    }
-
-    previousUserIdRef.current = userId;
-    setProfileLoading(true);
-    setProfileError(null);
-
-    void fetchProfile(userId)
-      .then((nextProfile) => {
-        if (active) {
-          setProfile(nextProfile);
-        }
-      })
-      .catch((error: unknown) => {
-        if (!active) {
-          return;
-        }
-
-        const message =
-          error instanceof Error
-            ? error.message
-            : 'Unable to load your profile.';
-
-        console.error('Unable to load Supabase profile:', error);
-        setProfile(null);
-        setProfileError(message);
-      })
-      .finally(() => {
-        if (active) {
-          setProfileLoading(false);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [session?.user.id, queryClient]);
-
-  const refreshProfile = useCallback(async (): Promise<Profile | null> => {
-    const userId = session?.user.id;
-
-    if (!userId) {
-      setProfile(null);
-      setProfileError(null);
-      setProfileLoading(false);
-      return null;
-    }
-
-    setProfileLoading(true);
-    setProfileError(null);
-
-    try {
-      const nextProfile = await fetchProfile(userId);
-      setProfile(nextProfile);
-      return nextProfile;
-    } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : 'Unable to load your profile.';
-
-      console.error('Unable to refresh Supabase profile:', error);
-      setProfileError(message);
-      throw error;
-    } finally {
-      setProfileLoading(false);
-    }
-  }, [session?.user.id]);
-
-  const signIn = useCallback(async (email: string, password: string) => {
-    const { error } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    });
-
-    if (error) {
-      throw error;
-    }
-  }, []);
-
-  const signUp = useCallback(
-    async (
-      email: string,
-      password: string,
-      displayName?: string,
-    ): Promise<SignUpResult> => {
-      const cleanDisplayName = displayName?.trim();
-
-      const { data, error } = await supabase.auth.signUp({
-        email: email.trim(),
-        password,
-        options: cleanDisplayName
-          ? {
-              data: {
-                display_name: cleanDisplayName,
-              },
-            }
-          : undefined,
-      });
-
-      if (error) {
-        throw error;
-      }
-
-      return {
-        requiresEmailConfirmation: data.session === null,
-      };
-    },
-    [],
-  );
-
-  const signOut = useCallback(async () => {
-    const { error } = await supabase.auth.signOut();
-
-    if (error) {
-      throw error;
-    }
-
-    setProfile(null);
-    setProfileError(null);
-  }, []);
-
-  const completeOnboarding = useCallback(async (): Promise<Profile> => {
-    const userId = session?.user.id;
-
-    if (!userId) {
-      throw new Error('Authentication required.');
-    }
-
-    const { data, error } = await supabase
-      .from('profiles')
-      .update({
-        onboarding_status: 'completed',
-        onboarding_completed_at: new Date().toISOString(),
-      })
-      .eq('user_id', userId)
-      .select('*')
-      .single();
-
-    if (error) {
-      throw error;
-    }
-
-    setProfile(data);
-    setProfileError(null);
-
+  const updateProfile = useCallback(async (changes: Partial<Pick<Profile,
+    'display_name' | 'onboarding_status' | 'onboarding_completed_at'>>) => {
+    if (!userId || userId !== currentId.current) throw new Error('Sign in again.');
+    const { data, error } = await supabase.from('profiles').update(changes)
+      .eq('user_id', userId).select('*').single();
+    if (error) throw error;
+    if (currentId.current === userId) client.setQueryData(['profile', userId], data);
     return data;
-  }, [session?.user.id]);
+  }, [client, userId]);
 
-  const value = useMemo<AuthContextValue>(
-    () => ({
-      session,
-      user: session?.user ?? null,
-      profile,
-      loading,
-      profileLoading,
-      profileError,
-      signIn,
-      signUp,
-      signOut,
-      refreshProfile,
-      completeOnboarding,
+  const { refetch } = profile;
+  const value = useMemo<AuthContextValue>(() => ({
+    session, user: session?.user ?? null, loading, recovering,
+    profile: profile.data ?? null,
+    profileLoading: !!userId && profile.isPending,
+    profileError: profile.isError ? 'We couldn’t load your profile. Check your connection and retry.' : null,
+    signIn, signUp, explicitSignOut, requestReset, updatePassword,
+    signOut: async () => {
+      explicit.current = true;
+      try { await signOut(); } finally { explicit.current = false; }
+    },
+    refreshProfile: async () => userId ? (await refetch()).data ?? null : null,
+    updateName: (name) => updateProfile({ display_name: name.trim() || null }),
+    completeOnboarding: () => updateProfile({
+      onboarding_status: 'completed',
+      onboarding_completed_at: new Date().toISOString(),
     }),
-    [
-      completeOnboarding,
-      loading,
-      profile,
-      profileError,
-      profileLoading,
-      refreshProfile,
-      session,
-      signIn,
-      signOut,
-      signUp,
-    ],
-  );
+  }), [session, loading, recovering, explicitSignOut, profile.data, profile.isPending, profile.isError,
+    updatePassword, userId, refetch, updateProfile]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

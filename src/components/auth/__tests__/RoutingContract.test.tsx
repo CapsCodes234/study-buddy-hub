@@ -49,13 +49,24 @@ function setAuthState({
   authenticated?: boolean;
 }) {
   mockUseAuth.mockReturnValue({
+    session: null,
+    profile: null,
+    profileLoading: false,
+    profileError: null,
+    recovering: false,
+    signOut: vi.fn(),
+    refreshProfile: vi.fn(),
+    completeOnboarding: vi.fn(),
+    updateName: vi.fn(),
+    updatePassword: vi.fn(),
+    requestReset: vi.fn(),
     loading,
     user: authenticated
       ? ({ id: "student-1", email: "student@example.com" } as never)
       : null,
     signIn: vi.fn(),
     signUp: vi.fn(),
-  } as ReturnType<typeof useAuth>);
+  });
 }
 
 function LocationProbe() {
@@ -154,5 +165,24 @@ describe("application routing contract", () => {
       await screen.findByText("Authenticated application"),
     ).toBeInTheDocument();
     expect(screen.getByTestId("location")).toHaveTextContent("/settings|");
+  });
+
+  it.each(["//other.example", "/\\other.example", "/login", "/signup?loop=1", "/a/../auth", "/bad%"])(
+    "rejects unsafe or recursive destinations like %s", async (from) => {
+      setAuthState({ authenticated: true });
+      renderRoute({ pathname: "/login", state: { from } });
+      expect(await screen.findByText("Authenticated application")).toBeInTheDocument();
+      expect(screen.getByTestId("location")).toHaveTextContent("/|");
+    },
+  );
+
+  it("shows the reset request when signed out and a new password form for a valid recovery session", () => {
+    setAuthState({ authenticated: false });
+    const { unmount } = renderRoute("/reset-password");
+    expect(screen.getByLabelText("Email")).toBeRequired();
+    unmount();
+    setAuthState({ authenticated: true });
+    renderRoute("/reset-password");
+    expect(screen.getByLabelText("New password")).toBeRequired();
   });
 });

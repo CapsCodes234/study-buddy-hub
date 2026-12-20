@@ -5,14 +5,16 @@ import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig(() => ({
   server: {
-    host: "::",
+    host: "127.0.0.1",
     port: 8080,
   },
+  envPrefix: ["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY", "VITE_AI_PROVIDER"],
   plugins: [
     react(),
     VitePWA({
-      registerType: "autoUpdate",
-      includeAssets: ["favicon.ico", "icons/*.png", "icons/*.ico"],
+      registerType: "prompt",
+      injectRegister: false,
+      includeAssets: ["favicon.ico", "favicon.png", "icons/*.png", "icons/*.ico"],
       manifest: {
         name: "Study Buddy Hub",
         short_name: "StudyBuddy",
@@ -23,39 +25,29 @@ export default defineConfig(() => ({
         theme_color: "#1765a3",
         icons: [
           { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
-          { src: "/icons/icon-310.png", sizes: "310x310", type: "image/png" }
+          { src: "/icons/icon-310.png", sizes: "310x310", type: "image/png" },
+          { src: "/favicon.png", sizes: "1024x1024", type: "image/png" }
         ]
       },
       workbox: {
         cleanupOutdatedCaches: true,
-        navigateFallback: "/",
+        navigateFallback: "/index.html",
       }
     })
   ].filter(Boolean),
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "./src"),
+      "@": path.resolve(import.meta.dirname, "./src"),
     },
   },
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks: {
-          // Split large vendor libraries into separate chunks
-          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
-          'radix-ui': [
-            '@radix-ui/react-dialog',
-            '@radix-ui/react-dropdown-menu',
-            '@radix-ui/react-select',
-            '@radix-ui/react-tabs',
-            '@radix-ui/react-toast',
-            '@radix-ui/react-tooltip',
-            '@radix-ui/react-scroll-area',
+        codeSplitting: {
+          groups: [
+            { name: "react", test: /node_modules[\\/](react|react-dom|react-router|react-router-dom)[\\/]/ },
+            { name: "supabase", test: /node_modules[\\/]@supabase[\\/]/ },
           ],
-          'recharts': ['recharts'],
-          'pdfjs': ['pdfjs-dist'],
-          'date-fns': ['date-fns'],
-          'lucide': ['lucide-react'],
         },
       },
     },

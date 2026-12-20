@@ -149,7 +149,7 @@ export const SUBJECT_THEMES: Record<string, SubjectTheme> = {
  * Returns null if subject not found
  */
 export function getSubjectTheme(subjectId: string): SubjectTheme | null {
-  return SUBJECT_THEMES[subjectId] || null;
+  return hasSubjectTheme(subjectId) ? SUBJECT_THEMES[subjectId] : null;
 }
 
 /**
@@ -163,5 +163,5 @@ export function getSubjectThemeIds(): string[] {
  * Check if a subject has a custom theme
  */
 export function hasSubjectTheme(subjectId: string): boolean {
-  return subjectId in SUBJECT_THEMES;
+  return Object.prototype.hasOwnProperty.call(SUBJECT_THEMES, subjectId);
 }

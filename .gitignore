@@ -28,3 +28,12 @@ supabase/.temp/
 supabase/.branches/
 supabase/snippets/
 .env.local
+.vercel
+.env*
+!.env.example
+
+# Local validation and browser reports
+.qa/
+playwright-report/
+test-results/
+*.tsbuildinfo

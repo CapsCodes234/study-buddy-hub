@@ -6,8 +6,8 @@
  * corresponding theme colors via CSS custom properties.
  */
 
-import { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { useParams, useLocation } from 'react-router-dom';
+import { createContext, useContext, useEffect, useState, useCallback, useMemo, useLayoutEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { SUBJECT_THEMES, SubjectTheme, hasSubjectTheme } from '@/lib/subjectThemes';
 
 interface ThemeOverride {
@@ -43,7 +43,8 @@ const THEME_OVERRIDES_KEY = 'subject-theme-overrides';
 function loadThemeOverrides(): ThemeOverrides {
   try {
     const stored = localStorage.getItem(THEME_OVERRIDES_KEY);
-    return stored ? JSON.parse(stored) : {};
+    const value = stored ? JSON.parse(stored) : null;
+    return value && typeof value === 'object' ? value : {};
   } catch {
     return {};
   }
@@ -64,7 +65,7 @@ function applyThemeToDOM(theme: SubjectTheme | null, themeOverrides: ThemeOverri
     root.style.removeProperty('--subject-card');
     root.style.removeProperty('--subject-text');
     root.style.removeProperty('--subject-border');
-    console.debug('[SubjectTheme] Cleared theme');
+
     return;
   }
 
@@ -73,10 +74,11 @@ function applyThemeToDOM(theme: SubjectTheme | null, themeOverrides: ThemeOverri
   
   // Get overrides for this subject
   const subjectOverrides = themeOverrides[theme.id] || {};
+  const valid = (value?: string) => typeof value === 'string' && /^\d{1,3}(?:\.\d+)? \d{1,3}(?:\.\d+)?% \d{1,3}(?:\.\d+)?%$/.test(value) ? value : undefined;
   
   // Set CSS custom properties with HSL values, applying overrides
-  const primary = subjectOverrides.primary || colors.primary;
-  const accent = subjectOverrides.accent || colors.accent;
+  const primary = valid(subjectOverrides.primary) || colors.primary;
+  const accent = valid(subjectOverrides.accent) || colors.accent;
   
   root.style.setProperty('--subject-primary', primary);
   root.style.setProperty('--subject-accent', accent);
@@ -87,46 +89,23 @@ function applyThemeToDOM(theme: SubjectTheme | null, themeOverrides: ThemeOverri
   
   // Add data attribute for CSS targeting
   root.setAttribute('data-subject-theme', theme.id);
-  
-  console.debug('[SubjectTheme] Applied:', theme.id, { primary, accent, isDark });
+
 }
 
 export function SubjectThemeProvider({ children }: { children: React.ReactNode }) {
-  const { subjectId } = useParams<{ subjectId: string }>();
-  const location = useLocation();
-  const previousSubjectIdRef = useRef<string | undefined>(undefined);
-  
-  // Determine if we're on a valid subject page - computed FIRST for immediate use
-  const isValidSubject = !!subjectId && hasSubjectTheme(subjectId);
-  
-  // Apply theme IMMEDIATELY on first render (synchronously)
-  if (isValidSubject && typeof document !== 'undefined') {
-    const root = document.documentElement;
-    if (root.getAttribute('data-subject-theme') !== subjectId) {
-      const storedEnabled = localStorage.getItem(STORAGE_KEY);
-      if (storedEnabled !== 'false') {
-        const overrides = loadThemeOverrides();
-        applyThemeToDOM(SUBJECT_THEMES[subjectId], overrides);
-      }
-    }
+  const subjectId = useLocation().pathname.split('/')[1];
+  function enabled() {
+    try { return localStorage.getItem(STORAGE_KEY) !== 'false'; } catch { return true; }
   }
-  
-  // Load theme preference from localStorage
-  const [themeEnabled, setThemeEnabled] = useState(() => {
-    if (typeof window === 'undefined') return true;
-    const stored = localStorage.getItem(STORAGE_KEY);
-    return stored !== 'false'; // Default: true
-  });
+  const [themeEnabled, setThemeEnabled] = useState(enabled);
 
-  // Load overrides from localStorage
   const [overrides, setOverrides] = useState<ThemeOverrides>(() => loadThemeOverrides());
 
   // Listen for storage changes (when SubjectThemeSettings updates)
   useEffect(() => {
     const handleStorageChange = () => {
       setOverrides(loadThemeOverrides());
-      const enabledStored = localStorage.getItem(STORAGE_KEY);
-      setThemeEnabled(enabledStored !== 'false');
+      setThemeEnabled(enabled());
     };
 
     // Listen for custom event from settings
@@ -143,13 +122,10 @@ export function SubjectThemeProvider({ children }: { children: React.ReactNode }
   const isSubjectPage = !!subjectId && hasSubjectTheme(subjectId);
   const currentTheme = isSubjectPage && themeEnabled ? SUBJECT_THEMES[subjectId] : null;
 
-  // Apply theme when it changes - NO cleanup on route change within subjects
-  useEffect(() => {
+  useLayoutEffect(() => {
     applyThemeToDOM(currentTheme, overrides);
-    previousSubjectIdRef.current = subjectId;
-    
-    // Only cleanup when component TRULY unmounts (not on re-render)
-  }, [currentTheme, overrides, subjectId]);
+    return () => applyThemeToDOM(null, {});
+  }, [currentTheme, overrides]);
 
   // Observe dark mode changes and reapply theme
   useEffect(() => {
@@ -169,22 +145,10 @@ export function SubjectThemeProvider({ children }: { children: React.ReactNode }
     return () => observer.disconnect();
   }, [currentTheme, overrides]);
 
-  // Clear theme ONLY when navigating away from all subject pages
-  useEffect(() => {
-    if (!isSubjectPage && previousSubjectIdRef.current) {
-      // We were on a subject page, now we're not - clear the theme
-      applyThemeToDOM(null, {});
-    }
-  }, [isSubjectPage]);
-
   const toggleTheme = useCallback(() => {
-    setThemeEnabled((prev) => {
-      const newValue = !prev;
-      localStorage.setItem(STORAGE_KEY, String(newValue));
-      window.dispatchEvent(new CustomEvent('subject-theme-updated'));
-      return newValue;
-    });
-  }, []);
+    setThemeEnabled(!themeEnabled);
+    try { localStorage.setItem(STORAGE_KEY, String(!themeEnabled)); } catch { /* Session only. */ }
+  }, [themeEnabled]);
 
   const value = useMemo(() => ({
     currentTheme, 

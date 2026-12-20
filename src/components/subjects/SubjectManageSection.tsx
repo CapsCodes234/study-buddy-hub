@@ -10,7 +10,9 @@ import { useUserSubjects } from '@/features/subjects/useUserSubjects';
 import { useArchivedUserSubjects } from '@/features/subjects/useUserSubjects';
 import { useSubjectMutations } from '@/features/subjects/useSubjectMutations';
 import { useCatalogueSubjects } from '@/features/subjects/useCatalogueSubjects';
-import type { Subject, Bullet, PastPaper } from '@/types';
+import type { Subject } from '@/types';
+import type { Row } from '@/features/study/model';
+import { studyError } from '@/features/study/model';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -28,18 +30,12 @@ import { Search, Plus, Archive, ArchiveRestore, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { CustomSubjectForm, type CustomSubjectFormValues } from './CustomSubjectForm';
 
-interface SubjectManageSectionProps {
-  bullets: Bullet[];
-  pastPapers: PastPaper[];
-  onSubjectsChange: () => void;
-}
-
-export function SubjectManageSection({
-  onSubjectsChange,
-}: SubjectManageSectionProps) {
+export function SubjectManageSection() {
+  const [editing, setEditing] = useState<Row<'custom_subjects'> | null>(null);
+  const [editError, setEditError] = useState('');
   const { data: userSubjects, isLoading: isLoadingActive } = useUserSubjects();
-  const { data: archivedSubjects, isLoading: isLoadingArchived } = useArchivedUserSubjects();
-  const { removeSubject, restoreSubject, addCatalogueSubject, addCustomSubject } = useSubjectMutations();
+  const { data: archivedSubjects, isLoading: isLoadingArchived, isError: archiveError, refetch: retryArchive } = useArchivedUserSubjects();
+  const { removeSubject, restoreSubject, addCatalogueSubject, addCustomSubject, updateCustomSubject } = useSubjectMutations();
   const {
     data: catalogueSubjects,
     isLoading: isLoadingCatalogue,
@@ -95,10 +91,8 @@ export function SubjectManageSection({
     try {
       await removeSubject.mutateAsync(subject);
       toast.success('Subject archived');
-      onSubjectsChange();
     } catch (error) {
-      console.error('Failed to archive subject:', error);
-      toast.error('Failed to archive subject. Please try again.');
+      toast.error(studyError(error));
     }
   };
 
@@ -110,10 +104,8 @@ export function SubjectManageSection({
     try {
       await restoreSubject.mutateAsync(subject);
       toast.success('Subject restored');
-      onSubjectsChange();
     } catch (error) {
-      console.error('Failed to restore subject:', error);
-      toast.error('Failed to restore subject. Please try again.');
+      toast.error(studyError(error));
     }
   };
 
@@ -132,10 +124,8 @@ export function SubjectManageSection({
       toast.success('Subject added successfully');
       setShowAddDialog(false);
       setSearchQuery('');
-      onSubjectsChange();
     } catch (error) {
-      console.error('Failed to add subject:', error);
-      toast.error('Failed to add subject. Please try again.');
+      toast.error(studyError(error));
     } finally {
       setIsAdding(false);
     }
@@ -155,10 +145,8 @@ export function SubjectManageSection({
       });
       toast.success('Custom subject added successfully');
       setShowAddDialog(false);
-      onSubjectsChange();
     } catch (error) {
-      console.error('Failed to add custom subject:', error);
-      toast.error('Failed to add custom subject. Please try again.');
+      toast.error(studyError(error));
     } finally {
       setIsAdding(false);
     }
@@ -174,14 +162,32 @@ export function SubjectManageSection({
 
   return (
     <div className="space-y-6">
-      {/* Active Subjects */}
+      {editing && <Dialog open onOpenChange={open => { if (!open && !updateCustomSubject.isPending) setEditing(null); }}>
+        <DialogContent onInteractOutside={e => e.preventDefault()}>
+          <DialogHeader><DialogTitle>Edit subject</DialogTitle>
+            <DialogDescription>Changing the name keeps your existing study records.</DialogDescription>
+          </DialogHeader>
+          <CustomSubjectForm initial={{ name: editing.name, code: editing.code, qualificationLabel: editing.qualification_label, description: editing.description }}
+            submitButtonText="Save changes" isSubmitting={updateCustomSubject.isPending} onCancel={() => setEditing(null)}
+            onSubmit={async values => {
+              setEditError('');
+              try {
+                await updateCustomSubject.mutateAsync({ ...values, customSubjectId: editing.id, baseVersion: editing.version });
+                setEditing(null);
+                toast.success('Subject updated');
+              } catch (error) { setEditError(studyError(error)); }
+            }} />
+          {editError && <p role="alert">{editError}</p>}
+        </DialogContent>
+      </Dialog>}
+      {archiveError && <p role="alert">Archived subjects unavailable. <Button variant="link" onClick={() => void retryArchive()}>Retry</Button></p>}
       <Card>
         <CardHeader>
-          <div className="flex items-center justify-between">
+          <div className="action-row">
             <div>
               <CardTitle>Active Subjects</CardTitle>
               <CardDescription>
-                {activeCount} / 7 subjects selected
+                {activeCount} / 7 selected. Archive a subject to hide it and keep its records.
               </CardDescription>
             </div>
             <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
@@ -215,7 +221,7 @@ export function SubjectManageSection({
                     <div className="relative">
                       <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                       <Input
-                        placeholder="Search subjects..."
+                        aria-label="Find a catalogue subject" placeholder="Search subjects"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         className="pl-10"
@@ -279,7 +285,7 @@ export function SubjectManageSection({
         </CardHeader>
         <CardContent>
           {userSubjects && userSubjects.length > 0 ? (
-            <ScrollArea className="h-[200px]">
+            <div>
               <div className="space-y-2">
                 {userSubjects.map((joined) => {
                   const subject = joined.userSubject;
@@ -290,7 +296,7 @@ export function SubjectManageSection({
                   return (
                     <div
                       key={subject.id}
-                      className="flex items-center justify-between rounded-lg border p-3"
+                      className="action-row rounded-lg border p-3"
                     >
                       <div className="flex-1">
                         <p className="font-medium">{displayName}</p>
@@ -300,10 +306,12 @@ export function SubjectManageSection({
                           </p>
                         )}
                         {isCustom && (
-                          <p className="text-xs text-muted-foreground">Custom subject</p>
+                          <p className="text-xs text-muted-foreground">{[joined.customSubject?.qualification_label || 'Custom subject', joined.customSubject?.code].filter(Boolean).join(' · ')}</p>
                         )}
                       </div>
-                      <Button
+                      {joined.customSubject && <Button variant="outline" size="sm" aria-label={'Edit ' + displayName}
+                        onClick={() => {setEditError(''); setEditing(joined.customSubject);}}>Edit</Button>}
+                      <Button disabled={removeSubject.isPending}
                         variant="outline"
                         size="icon"
                         aria-label={`Archive ${displayName}`}
@@ -323,7 +331,7 @@ export function SubjectManageSection({
                   );
                 })}
               </div>
-            </ScrollArea>
+            </div>
           ) : (
             <div className="py-8 text-center text-muted-foreground">
               <p>No active subjects</p>
@@ -342,7 +350,7 @@ export function SubjectManageSection({
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <ScrollArea className="h-[200px]">
+            <div>
               <div className="space-y-2">
                 {archivedSubjects.map((joined) => {
                   const subject = joined.userSubject;
@@ -352,7 +360,7 @@ export function SubjectManageSection({
                   return (
                     <div
                       key={subject.id}
-                      className="flex items-center justify-between rounded-lg border p-3"
+                      className="action-row rounded-lg border p-3"
                     >
                       <div className="flex-1">
                         <p className="font-medium">{displayName}</p>
@@ -360,7 +368,7 @@ export function SubjectManageSection({
                       <Button
                         variant="outline"
                         size="icon"
-                        aria-label={`Restore ${displayName}`}
+                        disabled={!canAddMore || restoreSubject.isPending} aria-label={`Restore ${displayName}`}
                         onClick={() =>
                           handleRestoreSubject({
                             id: subject.id,
@@ -377,7 +385,7 @@ export function SubjectManageSection({
                   );
                 })}
               </div>
-            </ScrollArea>
+            </div>
           </CardContent>
         </Card>
       )}

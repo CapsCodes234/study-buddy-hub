@@ -1,6 +1,7 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 
 import { useAuth } from "@/features/auth/useAuth";
+import { privateDestination } from "@/features/auth/authNavigation";
 
 import { AuthLoadingScreen } from "./AuthLoadingScreen";
 
@@ -18,7 +19,7 @@ export function GuestOnlyRoute() {
   }
 
   if (user) {
-    return <Navigate to={state?.from ?? "/"} replace />;
+    return <Navigate to={privateDestination(state)} replace />;
   }
 
   return <Outlet />;
