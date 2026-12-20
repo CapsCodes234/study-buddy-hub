@@ -4,11 +4,55 @@
 /* Import subject-specific animations and patterns */
 @import './styles/subject-animations.css';
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer components {
+  .page-title {
+    @apply text-2xl font-bold tracking-tight sm:text-3xl;
+  }
+  .panel {
+    @apply min-w-0 rounded-xl border bg-card p-4 text-card-foreground shadow-sm sm:p-6;
+  }
+  .section-title {
+    @apply text-lg font-semibold tracking-tight;
+  }
+  .field {
+    @apply flex min-w-0 flex-col gap-1.5 text-sm font-medium;
+  }
+  .field input, .field textarea, .field select {
+    @apply w-full min-w-0 max-w-full font-normal;
+  }
+  select.control {
+    @apply h-10 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm;
+  }
+  .action-row {
+    @apply flex flex-wrap items-center justify-between gap-3;
+  }
+}
+
+:is(main, [role='dialog'], [role='menu']) {
+  overflow-wrap: anywhere;
+}
+
+:is(input, select, textarea, a, button, [tabindex], [id]) {
+  scroll-margin-top: 8rem;
+}
+
+:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 3px;
+}
+
+input[type='time'], input[type='date'] {
+  min-width: 0;
+  appearance: none;
+}
+
+.dark {
+  color-scheme: dark;
+}
 
 html {
   scroll-behavior: smooth;
@@ -65,14 +109,14 @@ html.reduce-motion {
 
     /* Muted - Subtle backgrounds and disabled states */
     --muted: 220 14% 90%;
-    --muted-foreground: 220 9% 46%;
+    --muted-foreground: 220 13% 37%;
 
     /* Accent - Teal for highlights, progress, and CTAs */
-    --accent: 173 58% 39%;
+    --accent: 173 70% 28%;
     --accent-foreground: 0 0% 100%;
 
     /* Destructive - Clear red for warnings/errors */
-    --destructive: 0 72% 51%;
+    --destructive: 0 72% 44%;
     --destructive-foreground: 0 0% 100%;
 
     /* Borders and inputs */
@@ -156,8 +200,8 @@ html.reduce-motion {
     --muted-foreground: 215 20% 65%;
 
     /* Accent */
-    --accent: 173 58% 45%;
-    --accent-foreground: 0 0% 100%;
+    --accent: 173 58% 50%;
+    --accent-foreground: 222 47% 7%;
 
     /* Destructive */
     --destructive: 0 63% 45%;

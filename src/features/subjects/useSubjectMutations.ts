@@ -37,6 +37,8 @@ export function useSubjectMutations() {
    * Checks for archived row first, restores if found, otherwise creates new
    */
   const addCatalogueSubject = useMutation({
+    networkMode: 'always',
+    retry: false,
     mutationFn: async (input: string | { catalogueSubjectId: string; sortOrder?: number }) => {
       if (!userId) throw new Error('Authentication required');
 
@@ -67,8 +69,7 @@ export function useSubjectMutations() {
     onSuccess: () => {
       // Invalidate user subject queries
       if (userId) {
-        queryClient.invalidateQueries({ queryKey: subjectQueryKeys.user(userId) });
-        queryClient.invalidateQueries({ queryKey: subjectQueryKeys.userArchived(userId) });
+        return queryClient.invalidateQueries({ queryKey: subjectQueryKeys.user(userId) });
       }
     },
   });
@@ -78,6 +79,8 @@ export function useSubjectMutations() {
    * Creates custom definition first, then user subject with rollback on failure
    */
   const addCustomSubject = useMutation({
+    networkMode: 'always',
+    retry: false,
     mutationFn: async (params: {
       name: string;
       code?: string;
@@ -104,7 +107,7 @@ export function useSubjectMutations() {
     onSuccess: () => {
       // Invalidate user subject queries
       if (userId) {
-        queryClient.invalidateQueries({ queryKey: subjectQueryKeys.user(userId) });
+        return queryClient.invalidateQueries({ queryKey: subjectQueryKeys.user(userId) });
       }
     },
   });
@@ -113,6 +116,8 @@ export function useSubjectMutations() {
    * Remove a subject (archive, not soft-delete)
    */
   const removeSubject = useMutation({
+    networkMode: 'always',
+    retry: false,
     mutationFn: async (subject: Subject) => {
       if (!subject.userSubjectId) {
         throw new Error('Subject has no user subject ID');
@@ -126,8 +131,7 @@ export function useSubjectMutations() {
     onSuccess: () => {
       // Invalidate user subject queries
       if (userId) {
-        queryClient.invalidateQueries({ queryKey: subjectQueryKeys.user(userId) });
-        queryClient.invalidateQueries({ queryKey: subjectQueryKeys.userArchived(userId) });
+        return queryClient.invalidateQueries({ queryKey: subjectQueryKeys.user(userId) });
       }
     },
   });
@@ -136,6 +140,8 @@ export function useSubjectMutations() {
    * Restore an archived subject
    */
   const restoreSubject = useMutation({
+    networkMode: 'always',
+    retry: false,
     mutationFn: async (subject: Subject) => {
       if (!subject.userSubjectId) {
         throw new Error('Subject has no user subject ID');
@@ -149,8 +155,7 @@ export function useSubjectMutations() {
     onSuccess: () => {
       // Invalidate user subject queries
       if (userId) {
-        queryClient.invalidateQueries({ queryKey: subjectQueryKeys.user(userId) });
-        queryClient.invalidateQueries({ queryKey: subjectQueryKeys.userArchived(userId) });
+        return queryClient.invalidateQueries({ queryKey: subjectQueryKeys.user(userId) });
       }
     },
   });
@@ -159,6 +164,8 @@ export function useSubjectMutations() {
    * Update a custom subject
    */
   const updateCustomSubjectMutation = useMutation({
+    networkMode: 'always',
+    retry: false,
     mutationFn: async (params: {
       customSubjectId: string;
       baseVersion: number;
@@ -179,7 +186,7 @@ export function useSubjectMutations() {
     onSuccess: () => {
       // Invalidate user subject queries
       if (userId) {
-        queryClient.invalidateQueries({ queryKey: subjectQueryKeys.user(userId) });
+        return queryClient.invalidateQueries({ queryKey: subjectQueryKeys.user(userId) });
       }
     },
   });
@@ -188,6 +195,8 @@ export function useSubjectMutations() {
    * Delete a custom subject definition
    */
   const deleteCustomSubjectMutation = useMutation({
+    networkMode: 'always',
+    retry: false,
     mutationFn: async (params: { customSubjectId: string; baseVersion: number }) => {
       return await softDeleteCustomSubject(
         params.customSubjectId,
@@ -197,7 +206,7 @@ export function useSubjectMutations() {
     onSuccess: () => {
       // Invalidate user subject queries
       if (userId) {
-        queryClient.invalidateQueries({ queryKey: subjectQueryKeys.user(userId) });
+        return queryClient.invalidateQueries({ queryKey: subjectQueryKeys.user(userId) });
       }
     },
   });

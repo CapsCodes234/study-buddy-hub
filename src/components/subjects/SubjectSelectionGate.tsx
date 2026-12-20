@@ -121,7 +121,7 @@ export function SubjectSelectionGate({
     const selectedArray = (catalogueSubjects || [])
       .filter((subject) => selectedCatalogueIds.has(subject.id))
       .map((subject) => subject.id);
-    const { successfulIds, failedId: failedSubjectId, error: creationError } =
+    const { successfulIds, failedId: failedSubjectId } =
       await createInitialCatalogueSelections(
         selectedArray,
         (catalogueSubjectId, sortOrder) => addCatalogueSubject.mutateAsync({
@@ -130,9 +130,6 @@ export function SubjectSelectionGate({
         }),
       );
     const successCount = successfulIds.length;
-    if (failedSubjectId) {
-      console.error(`Failed to add subject ${failedSubjectId}:`, creationError);
-    }
 
     if (successCount > 0) {
       await queryClient.refetchQueries({ queryKey: ['subjects', 'user'] });
@@ -164,8 +161,7 @@ export function SubjectSelectionGate({
       });
       toast.success('Custom subject added successfully');
       onComplete();
-    } catch (error) {
-      console.error('Failed to add custom subject:', error);
+    } catch {
       toast.error('Failed to add custom subject. Please try again.');
     } finally {
       setIsSubmitting(false);
@@ -207,10 +203,10 @@ export function SubjectSelectionGate({
     <div className="container mx-auto max-w-4xl py-8">
       <Card>
         <CardHeader>
-          <CardTitle>Select Your Subjects</CardTitle>
+          <h1 className="page-title">Select your subjects</h1>
           <CardDescription>
             Choose up to 7 subjects from the catalogue or create custom subjects.
-            Subjects with existing study data are pre-selected.
+            Each subject starts with your own syllabus. <a className="underline" href="/settings#subjects">Restore an archived subject</a>.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -220,8 +216,8 @@ export function SubjectSelectionGate({
             className="w-full"
           >
             <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="catalogue">Catalogue Subjects</TabsTrigger>
-              <TabsTrigger value="custom">Custom Subject</TabsTrigger>
+              <TabsTrigger value="catalogue">Catalogue</TabsTrigger>
+              <TabsTrigger value="custom">Custom subject</TabsTrigger>
             </TabsList>
 
             <TabsContent value="catalogue" className="mt-4">
@@ -230,7 +226,7 @@ export function SubjectSelectionGate({
                 <div className="relative">
                   <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
-                    placeholder="Search subjects by name or code..."
+                    aria-label="Search subjects" placeholder="Search by name or code"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="pl-10"
@@ -238,7 +234,7 @@ export function SubjectSelectionGate({
                 </div>
 
                 {/* Subject List */}
-                <ScrollArea className="h-[300px] rounded-md border">
+                <ScrollArea className="h-[230px] rounded-md border">
                   <div className="space-y-2 p-4">
                     {filteredCatalogueSubjects.length === 0 ? (
                       <p className="py-8 text-center text-sm text-muted-foreground">
@@ -254,7 +250,7 @@ export function SubjectSelectionGate({
                         >
                           <Checkbox
                             id={subject.id}
-                            checked={selectedCatalogueIds.has(subject.id)}
+                            disabled={isSubmitting} checked={selectedCatalogueIds.has(subject.id)}
                             onCheckedChange={() => handleToggleCatalogueSubject(subject.id)}
                           />
                           <div className="flex-1">

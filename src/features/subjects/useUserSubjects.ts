@@ -23,7 +23,9 @@ export function useUserSubjects() {
     queryKey: userId ? subjectQueryKeys.user(userId) : ['subjects', 'user', 'null'],
     queryFn: () => fetchUserSubjects(userId!),
     enabled: !!userId, // Only fetch when authenticated
-    staleTime: 0, // Always refetch for user-specific data
+    staleTime: 30_000,
+    networkMode: 'always',
+    retry: false,
     gcTime: 5 * 60 * 1000, // 5 minutes
   });
 }
@@ -41,7 +43,9 @@ export function useArchivedUserSubjects() {
     queryKey: userId ? subjectQueryKeys.userArchived(userId) : ['subjects', 'user', 'null', 'archived'],
     queryFn: () => fetchArchivedUserSubjects(userId!),
     enabled: !!userId,
-    staleTime: 0,
+    staleTime: 30_000,
+    networkMode: 'always',
+    retry: false,
     gcTime: 5 * 60 * 1000,
   });
 }

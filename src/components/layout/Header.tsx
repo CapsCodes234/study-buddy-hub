@@ -1,235 +1,55 @@
-/**
- * Header Component
- * Global navigation with streak counter, breadcrumbs, theme toggle,
- * account menu, and per-subject theming support
- */
-
-import { memo, useMemo } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import {
-  Atom,
-  BookOpen,
-  Calculator,
-  Calendar,
-  ChevronRight,
-  Cpu,
-  LayoutDashboard,
-  Settings,
-} from 'lucide-react';
+import { useLocation, Link, NavLink } from 'react-router-dom';
+import { BookOpen, CalendarDays, ChevronDown, GraduationCap, LayoutDashboard, Settings } from 'lucide-react';
 import { UserAccountMenu } from '@/components/auth/UserAccountMenu';
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
-import { StreakCounter } from '@/components/ui/StreakCounter';
-import { useSubjectTheme } from '@/components/providers/SubjectThemeProvider';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import type { Subject } from '@/types';
 import { cn } from '@/lib/utils';
-import { StreakData } from '@/types/reminders';
-import { Subject } from '@/types';
 
-interface HeaderProps {
-  subjects: Subject[];
-  streakData: StreakData;
-  className?: string;
-}
-
-// Subject icons mapping
-const SUBJECT_ICONS: Record<string, React.ElementType> = {
-  math: Calculator,
-  mathematics: Calculator,
-  physics: Atom,
-  it: Cpu,
-  'information technology': Cpu,
-};
-
-function getSubjectIcon(subjectId: string, subjectName: string): React.ElementType {
-  const id = subjectId.toLowerCase();
-  const name = subjectName.toLowerCase();
-
-  return SUBJECT_ICONS[id] || SUBJECT_ICONS[name] || BookOpen;
-}
-
-export const Header = memo(function Header({ subjects, streakData, className }: HeaderProps) {
-  const location = useLocation();
-  const navigate = useNavigate();
-  const { currentTheme, isSubjectPage } = useSubjectTheme();
-
-  // Parse current route for breadcrumbs
-  const breadcrumbs = useMemo(() => {
-    const path = location.pathname;
-    const parts = path.split('/').filter(Boolean);
-
-    const crumbs: { label: string; href: string; icon?: React.ElementType }[] = [];
-
-    if (parts.length === 0 || path === '/') {
-      return [{ label: 'Dashboard', href: '/', icon: LayoutDashboard }];
-    }
-
-    // First part is usually a subject ID
-    if (parts[0] && subjects.some(s => s.id === parts[0])) {
-      const subject = subjects.find(s => s.id === parts[0])!;
-      crumbs.push({
-        label: subject.name,
-        href: `/${subject.id}`,
-        icon: getSubjectIcon(subject.id, subject.name),
-      });
-
-      // Second part is the subpage
-      if (parts[1]) {
-        const subpageLabels: Record<string, string> = {
-          syllabus: 'Syllabus',
-          papers: 'Past Papers',
-          'past-papers': 'Past Papers',
-        };
-        crumbs.push({
-          label: subpageLabels[parts[1]] || parts[1],
-          href: `/${parts[0]}/${parts[1]}`,
-        });
-      }
-    } else if (parts[0] === 'settings') {
-      crumbs.push({ label: 'Settings', href: '/settings', icon: Settings });
-    } else if (parts[0] === 'exams') {
-      crumbs.push({ label: 'Exams', href: '/exams', icon: Calendar });
-    }
-
-    return crumbs;
-  }, [location.pathname, subjects]);
-
+export function Header({ subjects }: { subjects: Subject[] }) {
+  const { pathname } = useLocation();
+  const selected = subjects.find(subject => subject.id === pathname.split('/')[1]);
+  const linkStyle = ({ isActive }: { isActive: boolean }) => cn(
+    'inline-flex min-h-10 items-center justify-center gap-2 rounded-md px-2 text-sm font-medium sm:px-3',
+    isActive ? 'bg-secondary text-secondary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+  );
   return (
-    <header className={cn(
-      'sticky top-0 z-50 backdrop-blur-md border-b transition-colors duration-300',
-      isSubjectPage
-        ? 'bg-[hsl(var(--subject-bg)/0.85)] border-[hsl(var(--subject-border))]'
-        : 'bg-background/80 border-border',
-      className
-    )}>
-      <div className="container mx-auto px-4">
-        <div className="flex items-center justify-between h-14">
-          {/* Logo */}
-          <Link
-            to="/"
-            className="flex items-center gap-2 hover:opacity-80 transition-opacity shrink-0"
-          >
-            <div className={cn(
-              'p-1.5 rounded-lg transition-colors',
-              isSubjectPage
-                ? 'bg-[hsl(var(--subject-primary))]'
-                : 'bg-primary'
-            )}>
-              <BookOpen className="h-5 w-5 text-primary-foreground" />
-            </div>
-            <span className="font-semibold text-lg hidden sm:inline">Study Buddy</span>
-          </Link>
-
-          {/* Main Navigation - Subject Tabs */}
-          <nav className="flex items-center gap-1 overflow-x-auto scrollbar-hide mx-4">
-            <Button
-              variant={location.pathname === '/' ? 'default' : 'ghost'}
-              size="sm"
-              onClick={() => navigate('/')}
-              className={cn(
-                'gap-2 shrink-0',
-                location.pathname === '/' && 'bg-primary text-primary-foreground'
-              )}
-            >
-              <LayoutDashboard className="h-4 w-4" />
-              <span className="hidden sm:inline">Dashboard</span>
-            </Button>
-
-            <Button
-              variant={location.pathname === '/exams' ? 'default' : 'ghost'}
-              size="sm"
-              onClick={() => navigate('/exams')}
-              className={cn(
-                'gap-2 shrink-0',
-                location.pathname === '/exams' && 'bg-primary text-primary-foreground'
-              )}
-            >
-              <Calendar className="h-4 w-4" />
-              <span className="hidden sm:inline">Exams</span>
-            </Button>
-
-            {subjects.map((subject) => {
-              const Icon = getSubjectIcon(subject.id, subject.name);
-              const isSubjectActive = location.pathname.startsWith(`/${subject.id}`);
-              const isThisSubjectThemed = currentTheme?.id === subject.id;
-
-              return (
-                <Button
-                  key={subject.id}
-                  variant={isSubjectActive ? 'default' : 'ghost'}
-                  size="sm"
-                  onClick={() => navigate(`/${subject.id}`)}
-                  className={cn(
-                    'gap-2 shrink-0 transition-all duration-200 subject-button',
-                    isSubjectActive && !isThisSubjectThemed && 'bg-primary text-primary-foreground'
-                  )}
-                  style={isSubjectActive && isThisSubjectThemed ? {
-                    backgroundColor: 'hsl(var(--subject-primary))',
-                    color: 'white',
-                  } : undefined}
-                >
-                  <Icon className="h-4 w-4" />
-                  <span className="hidden md:inline">{subject.name}</span>
-                  <span className="md:hidden">{subject.name.split(' ')[0]}</span>
-                </Button>
-              );
-            })}
-          </nav>
-
-          {/* Right Side Actions */}
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Streak Counter */}
-            <StreakCounter streakData={streakData} />
-
-            {/* Settings */}
-            <Button
-              variant={location.pathname === '/settings' ? 'secondary' : 'ghost'}
-              size="icon"
-              onClick={() => navigate('/settings')}
-              className="h-9 w-9"
-            >
-              <Settings className="h-4 w-4" />
-              <span className="sr-only">Settings</span>
-            </Button>
-
-            {/* Theme Toggle */}
-            <ThemeToggle />
-
-            {/* User account and sign-out */}
-            <UserAccountMenu />
-          </div>
-        </div>
-
-        {/* Breadcrumbs - Show when inside a subject subpage */}
-        {breadcrumbs.length > 1 && (
-          <div className="flex items-center gap-1 text-sm py-2 border-t border-border/50 -mx-4 px-4 bg-muted/30">
-            <Link
-              to="/"
-              className="text-muted-foreground hover:text-foreground transition-colors"
-            >
-              <LayoutDashboard className="h-3.5 w-3.5" />
-            </Link>
-            {breadcrumbs.map((crumb, index) => (
-              <div key={crumb.href} className="flex items-center gap-1">
-                <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
-                <Link
-                  to={crumb.href}
-                  className={cn(
-                    'flex items-center gap-1 px-1.5 py-0.5 rounded transition-colors',
-                    index === breadcrumbs.length - 1
-                      ? 'text-foreground font-medium'
-                      : 'text-muted-foreground hover:text-foreground'
-                  )}
-                >
-                  {crumb.icon && <crumb.icon className="h-3.5 w-3.5" />}
-                  {crumb.label}
+    <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur">
+      <a href="#workspace" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-background focus:p-3">Skip to content</a>
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 py-2 sm:px-6 lg:px-8">
+        <Link to="/" className="flex items-center gap-2 text-sm font-bold tracking-tight sm:text-base">
+          <GraduationCap aria-hidden className="size-6 text-accent" />
+          <span>Study Buddy<span className="hidden min-[355px]:inline"> Hub</span></span>
+        </Link>
+        <nav className="order-last flex w-full items-center justify-between gap-0.5 md:order-none md:w-auto md:gap-1" aria-label="Study">
+          <NavLink to="/" end className={linkStyle}><LayoutDashboard className="hidden size-4 sm:block" aria-hidden />Dashboard</NavLink>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant={selected ? 'secondary' : 'ghost'} className="min-w-0 gap-1 px-2 sm:px-3">
+                <BookOpen className="hidden size-4 sm:block" aria-hidden />Subjects <ChevronDown aria-hidden className="size-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="center" className="w-60 max-w-[90vw]">
+              {subjects.map(subject => <DropdownMenuItem asChild key={subject.id}>
+                <Link to={'/' + subject.id} className="gap-2">
+                  <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: subject.color }} />
+                  <span className="min-w-0 break-words">{subject.name}</span>
                 </Link>
-              </div>
-            ))}
-          </div>
-        )}
+              </DropdownMenuItem>)}
+              <DropdownMenuItem asChild><Link to="/settings#subjects" className="font-medium">Manage subjects</Link></DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <NavLink to="/exams" className={linkStyle}><CalendarDays className="hidden size-4 sm:block" aria-hidden />Planner</NavLink>
+        </nav>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <Button variant="ghost" size="icon" asChild><Link to="/settings" aria-label="Settings"><Settings className="size-4" /></Link></Button>
+          <ThemeToggle />
+          <UserAccountMenu />
+        </div>
       </div>
     </header>
   );
-});
+}
 
 export default Header;

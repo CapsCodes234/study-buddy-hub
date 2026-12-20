@@ -21,6 +21,7 @@ export function useCatalogueSubjects() {
     queryFn: fetchCatalogueSubjects,
     staleTime: 5 * 60 * 1000, // 5 minutes
     gcTime: 10 * 60 * 1000, // 10 minutes
-    retry: 3, // Retry failed requests up to 3 times
+    networkMode: 'always',
+    retry: false,
   });
 }
