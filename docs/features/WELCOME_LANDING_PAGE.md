@@ -1,6 +1,6 @@
 # Study Buddy Hub — Welcome Landing Page
 
-**Status:** Ready for implementation  
+**Status** — Historical brief. See [the current architecture](../architecture/V1.md) and [validation evidence](../finalization/V1_VALIDATION.md).
 **Feature branch:** `feat/welcome-landing-page`  
 **Last updated:** 2026-08-15  
 **Audience:** Public visitors, primarily senior-secondary and Cambridge International AS & A Level students  

@@ -1,84 +1,68 @@
 # Study Buddy Hub
 
-Study Buddy Hub is a React, TypeScript, and Vite PWA for Cambridge International AS & A Level study tracking. The repository is being migrated incrementally from a local-first application to an authenticated Supabase-backed product.
+[Open Study Buddy Hub](https://study-buddy-hub.vercel.app/) · [Architecture and privacy](docs/architecture/V1.md) · [Operations and testing](docs/qa/V1_OPERATIONS.md) · [Release evidence](docs/finalization/V1_VALIDATION.md)
 
-## Current status
+Study Buddy Hub helps AS & A Level students decide what to revise next. Bring your own syllabus, record confidence as you study, and compare marks across practice papers. Students on other courses can create their own subjects.
 
-### Currently implemented
+![A personal syllabus in a synthetic Literature workspace](docs/qa/syllabus.png)
 
-- Supabase authentication, protected routes, session restoration, profiles, and database-backed onboarding.
-- Catalogue-driven authenticated subject selection with custom subjects, archive/restore, stable legacy UI IDs, and a maximum of seven active subjects.
-- Local syllabus bullets, confidence tracking, notes, past-paper attempts, analytics, reminders, reflections, themes, accessibility settings, and backup compatibility.
-- TanStack Query for current cloud subject state.
-- Vite PWA support and Vercel-compatible Git deployment.
+## A typical revision week
 
-### Planned / in migration
-
-- Supabase persistence for syllabus progress, notes, components, past papers, and other private study data.
-- IndexedDB caching, a durable offline operation queue, conflict handling, and guided migration of legacy browser data.
-- A protected server-side AI pipeline with authentication, quotas, validation, and provider secrets kept outside the browser.
-- Encrypted export/import and wider private-beta hardening.
-
-### Deferred
-
-- Real AI provider access from the application until the protected server-side pipeline exists.
-- Multi-board and multi-qualification catalogue support beyond the initial Cambridge International AS & A Level target.
-- Full notification orchestration, Google Calendar integration, and offline conflict-resolution UX.
-
-The cloud subject selection is authoritative for authenticated users. Bullets, past papers, settings, and other not-yet-migrated study data continue to use local compatibility storage during this staged migration; the repository does not claim that all study data is cloud-synchronised.
+1. Create an account and choose up to seven active subjects. The catalogue covers Cambridge International Mathematics (9709), Physics (9702) and Information Technology (9626). Add a custom subject for other courses. Archiving a subject hides it without losing its study records.
+2. Open **Syllabus** and add a chapter, optional subtopic and learning outcome. Or choose **Import CSV** and download the example. Check your exam year and use material you have permission to import. The catalogue provides subject labels. You supply your own outcomes.
+3. Add notes, set a chapter deadline and mark outcomes **Needs revision**, **In progress** or **Confident**. The dashboard suggests unfinished work using those ratings and dates.
+4. Use **Papers** to enter a score and maximum, or leave the mark blank to plan an attempt. Compare results for one component. A score of zero counts. Repeated attempts count separately. No examination papers, grade thresholds or forecasts are supplied.
+5. Add sessions, exams and reminders in **Planner**. Scheduled minutes describe your plan. Record what went well and what to do next in your weekly reflection. Reminders appear inside the app.
 
 ## Local development
 
-Requirements: Node.js 22 LTS and npm.
+Use Git, Docker Desktop with Linux containers, Node.js 24 and npm. The repository pins the Supabase CLI in the lockfile. On Windows, use `npm.cmd` and `npx.cmd` if PowerShell restricts script execution.
 
 ```sh
+git clone https://github.com/CapsCodes234/study-buddy-hub.git
+cd study-buddy-hub
 npm ci
+npm run db:start
+npx supabase status
+```
+
+Keep the CLI output private. Copy `.env.example` to `.env.local`. Set `VITE_SUPABASE_URL` to the local API URL (normally `http://127.0.0.1:54321`) and `VITE_SUPABASE_PUBLISHABLE_KEY` to its **publishable** key or legacy **anon** key. Never put a secret, service role, or AI provider key in a browser variable. Restart Vite whenever configuration changes.
+
+```sh
 npm run dev
 ```
 
-Copy `.env.example` to `.env.local` and use the local or approved development Supabase values:
+Open [127.0.0.1:8080](http://127.0.0.1:8080/). A fresh local stack applies the migrations and seed. Local development needs no hosted project link. The default reduced stack omits optional Studio, Realtime, Edge Runtime, image proxy and Postgres Meta to reduce startup load. Leave Docker running while you work.
 
-```env
-VITE_SUPABASE_URL=http://127.0.0.1:54321
-VITE_SUPABASE_PUBLISHABLE_KEY=your_publishable_key
-```
-
-Never place service-role credentials, database passwords, or real AI provider secrets in `VITE_*` variables. Those variables are included in the browser bundle.
-
-An optional deterministic AI mock is available only during local development:
-
-```env
-VITE_AI_PROVIDER=mock
-```
-
-The mock uses no provider credential and does not enable production AI.
-
-## Standard checks
+## Checks
 
 ```sh
 npm run lint
 npm run typecheck
 npm test
 npm run build
+npm audit --omit=dev
+npm audit
+npx supabase test db --local
+npx supabase db lint --local --schema public,private --level warning --fail-on error
+git diff --check
 ```
 
-For local database validation when the Supabase stack is running:
+For browser tests, follow the [isolated QA setup](docs/qa/V1_OPERATIONS.md) first. The suite uses synthetic accounts, a disposable database and a local mail catcher. The ordinary unit suite and CI build require no production credentials.
 
-```sh
-npx supabase db lint --level warning
-npx supabase test db
-```
+## Architecture and deployment
 
-Do not reset or push a linked Supabase database merely to run these checks.
+React 18 and TypeScript run in a Vite SPA with React Router, TanStack Query, Tailwind and Radix UI. Supabase Auth supplies the session. PostgreSQL policies, ownership constraints and version-aware database functions protect study records. The browser uses the typed public client. Vercel serves the built `dist` directory and rewrites deep links. The app shell can be installed. Network access is needed to retrieve or change academic records.
 
-## Deployment
+Use the [operator guide](docs/qa/V1_OPERATIONS.md) for Vercel configuration, previews, callback URLs, database migration gates, smoke checks, rollbacks and account deletion. The original design and revival documents remain historical planning material. The current implementation, versioned SQL and linked v1 guides supersede proposed functionality.
 
-The frontend is intended for Vercel Git deployment using the npm lockfile. Production configuration requires the public Supabase URL and publishable key only. Protected server secrets belong in the relevant trusted backend environment when those later phases are implemented.
+## Data and limitations
 
-## Documentation
+- **Settings → Export study data** creates an unencrypted JSON archive of active study records. Restore archived subjects first if needed. Keep the file private.
+- **Import an earlier backup** reads a student-selected pre-v1 backup. Recheck the source and destination before confirming. Earlier browser storage is left untouched. The v1 archive is for reading and portability, not one-click restore.
+- Confidence is self-reported. Mean paper scores weight each attempt equally. Rule-based recommendations run without an AI provider. No private study records are sent to an inference service.
+- Full offline editing, remote file storage, push notifications, live generative AI and complete official curriculum content are outside v1. Sign out before handing a shared device to someone else.
 
-- [Stage 2 requirements](docs/STUDY_BUDDY_HUB_STAGE_2_REQUIREMENTS_SCOPE.md)
-- [Approved Stage 3 architecture](docs/STUDY_BUDDY_HUB_STAGE_3_ARCHITECTURE_PLAN_DRAFT_3_APPROVED.md)
-- [Subject-selection handoff](docs/architecture/STUDY_BUDDY_HUB_SUBJECT_SELECTION_IMPLEMENTATION_HANDOFF.md)
-- [Security notes](docs/security/SECURITY_NOTES.md)
-- [Manual QA checklist](docs/qa/MANUAL_QA_CHECKLIST.md)
+## License
+
+No project license has been declared. Third-party packages retain their own licenses.

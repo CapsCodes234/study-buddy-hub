@@ -1,5 +1,9 @@
 # V1 progress
 
+## Integration checkpoint
+
+The development branch `codex/v1-finalization` includes `3ffbd5c` (recovery and standing usage limits) and `0e12918` (account lifecycle and PWA tests). The clean lockfile installation, both audits, local browser workflows and hosted preview workflow passed. Both hosted QA users and the callback-test user were removed with identity checks. The database still uses 17 migrations. The Vercel preview and CI were verified against `b654509`. The subsequent changes affect tests and documentation only. Next check fresh local gates and exact latest-head CI and Vercel, integrate [PR #5](https://github.com/CapsCodes234/study-buddy-hub/pull/5) if green, verify main and production, and publish the release only after production smoke and cleanup. Use the PR and release records for later status.
+
 ## Resumed 20 December 2026, 15:54 UTC
 
 The [standing usage protocol](V1_EXECUTION_PLAN.md) applies to every subsequent session. Track the lowest remaining allowance. Begin shutdown at 20%, checkpoint only at 15%, and end before the 9% hard stop.

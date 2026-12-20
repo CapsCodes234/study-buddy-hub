@@ -1,5 +1,12 @@
 # Validation evidence
 
+## Integration gate, 20 December 2026
+
+- Preview deployment `dpl_CnaJF5Mo6yLAVmVmDHwMkJ7ZtkKz` matched `b654509`. The production-mode application source is identical through the documentation and test updates. The Vercel deep link returned 200 with CSP and frame protection. The hosted preview workflow passed in 2.9 minutes, including two separate logins, markers, nine cross-owner read checks, persistence, fresh browser and logout. Both synthetic accounts and profiles were verified removed.
+- The approved project reported 17 migrations. A second scoped role check found no missing RLS, anonymous data grants or authenticated hard-delete permissions in the two application schemas. Email signup is enabled and confirmation required. Server-generated, non-delivered recovery links matched both approved production root and reset destinations. Removed the exact temporary callback-test account. No schema changes.
+- A clean archived checkout with the same lockfile completed Node 24 npm ci in 611 seconds. The runtime and full audits each returned zero findings. npm reported an install-script advisory for the SWC postinstall. No additional script approval was granted. The separate clean build and CI remain mandatory.
+- Reviewed changed source paths and the cumulative diff against the synchronized main baseline, including generated package resolution changes, auth, database operations, rendering, PWA and workflows. No application secrets, hidden environment files, generated QA output or new migrations belong in the change. The README screenshot is the reviewed synthetic syllabus at 1440 CSS pixels.
+
 ## Baseline
 
 - GitHub inventory, fetched Git refs, linked project deployment metadata and Supabase migration history agree with the [audit](V1_BASELINE_AUDIT.md). The Vercel connector returned 403. CLI inspection succeeded.
