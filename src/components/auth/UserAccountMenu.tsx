@@ -65,13 +65,9 @@ export function UserAccountMenu() {
     try {
       await signOut();
       navigate('/login', { replace: true });
-    } catch (error) {
+    } catch {
       setSigningOut(false);
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : 'Unable to sign out. Please try again.',
-      );
+      toast.error('Unable to sign out. Check your connection and try again.');
     }
   };
 

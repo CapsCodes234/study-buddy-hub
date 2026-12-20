@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import { useAuth } from "@/features/auth/useAuth";
+import { authFailure, privateDestination } from "@/features/auth/authNavigation";
 
 type AuthMode = "login" | "signup";
 
@@ -27,10 +28,11 @@ export default function AuthPage({ mode }: AuthPageProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  const destination = state?.from ?? "/";
+  const destination = privateDestination(state);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (submitting) return;
     setSubmitting(true);
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -41,7 +43,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
 
         if (result.requiresEmailConfirmation) {
           setSuccessMessage(
-            "Account created. Check your email to confirm the account before signing in.",
+            "Check your email for a confirmation link. If you already have an account, sign in or reset your password.",
           );
           return;
         }
@@ -51,11 +53,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
 
       navigate(destination, { replace: true });
     } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : "Authentication failed. Please try again.",
-      );
+      setErrorMessage(authFailure(error, "Authentication failed. Please try again."));
     } finally {
       setSubmitting(false);
     }
@@ -66,7 +64,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
       <div className="mx-auto flex min-h-[calc(100vh-5rem)] max-w-md items-center">
         <section className="w-full rounded-2xl border bg-card p-6 shadow-sm sm:p-8">
           <header className="mb-7 space-y-2">
-            <p className="text-sm font-medium text-primary">Study Buddy Hub</p>
+            <Link to="/" className="text-sm font-medium text-primary">Study Buddy Hub</Link>
             <h1 className="text-2xl font-semibold tracking-tight text-foreground">
               {isSignUp ? "Create your account" : "Welcome back"}
             </h1>
@@ -133,12 +131,14 @@ export default function AuthPage({ mode }: AuthPageProps) {
                 type="password"
                 autoComplete={isSignUp ? "new-password" : "current-password"}
                 required
-                minLength={8}
+                minLength={isSignUp ? 8 : 1}
+                maxLength={isSignUp ? 128 : undefined}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 className="h-11 w-full rounded-md border bg-background px-3 text-sm outline-none ring-offset-background transition focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                placeholder="At least 8 characters"
+                placeholder={isSignUp ? "At least 8 characters" : "Your password"}
               />
+              {!isSignUp && <Link className="inline-block text-sm font-medium text-primary hover:underline" to="/reset-password">Forgot password?</Link>}
             </div>
 
             {errorMessage ? (
