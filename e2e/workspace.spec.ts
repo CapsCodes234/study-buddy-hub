@@ -12,8 +12,10 @@ async function login(p: Page, account: {email:string;password:string}) {
 }
 
 async function logout(p: Page) {
+  const finished = p.waitForResponse(r => r.url().startsWith(api + '/auth/v1/logout') && r.request().method() === 'POST');
   await button(p, 'Open account menu').click();
   await p.getByRole('menuitem', {name:'Sign out'}).click();
+  expect((await finished).ok()).toBe(true);
   await expect(p.locator('#email')).toBeVisible();
   await expect(p.locator('header').getByRole('button',{name:'Open account menu'})).toHaveCount(0);
 }

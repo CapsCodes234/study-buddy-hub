@@ -106,7 +106,9 @@ test('responsive layouts, custom subject lifecycle and keyboard navigation',asyn
     await p.keyboard.press('Enter');
     await expect(p.locator('main')).toBeFocused();
     await button('Open account menu').click();
+    const finished = p.waitForResponse(r => r.url().includes('/auth/v1/logout') && r.request().method() === 'POST');
     await p.getByRole('menuitem',{name:'Sign out'}).click();
+    expect((await finished).ok()).toBe(true);
     await expect(p.locator('#email')).toBeVisible();
     await expect(button('Open account menu')).toHaveCount(0);
   } finally {

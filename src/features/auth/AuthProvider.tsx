@@ -18,6 +18,7 @@ export type AuthContextValue = {
   profileLoading: boolean;
   profileError: string | null;
   recovering: boolean;
+  explicitSignOut?: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, displayName?: string) => Promise<SignUpResult>;
   signOut: () => Promise<void>;
@@ -70,6 +71,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [recovering, setRecovering] = useState(false);
   const currentId = useRef<string | null>(null);
+  const explicit = useRef(false);
+  const [explicitSignOut, setExplicitSignOut] = useState(false);
   const client = useQueryClient();
   const userId = session?.user.id;
   const profile = useQuery({
@@ -88,6 +91,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const before = currentId.current;
       const after = next?.user.id ?? null;
       currentId.current = after;
+      setExplicitSignOut(!after && explicit.current);
+      if (after) explicit.current = false;
       if (before && before !== after) {
         client.removeQueries({ queryKey: subjectQueryKeys.user(before) });
         client.removeQueries({ queryKey: ['profile', before] });
@@ -124,14 +129,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     profile: profile.data ?? null,
     profileLoading: !!userId && profile.isPending,
     profileError: profile.isError ? 'We couldn’t load your profile. Check your connection and retry.' : null,
-    signIn, signUp, signOut, requestReset, updatePassword,
+    signIn, signUp, explicitSignOut, requestReset, updatePassword,
+    signOut: async () => {
+      explicit.current = true;
+      try { await signOut(); } finally { explicit.current = false; }
+    },
     refreshProfile: async () => userId ? (await refetch()).data ?? null : null,
     updateName: (name) => updateProfile({ display_name: name.trim() || null }),
     completeOnboarding: () => updateProfile({
       onboarding_status: 'completed',
       onboarding_completed_at: new Date().toISOString(),
     }),
-  }), [session, loading, recovering, profile.data, profile.isPending, profile.isError,
+  }), [session, loading, recovering, explicitSignOut, profile.data, profile.isPending, profile.isError,
     updatePassword, userId, refetch, updateProfile]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

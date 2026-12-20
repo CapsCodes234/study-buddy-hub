@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { RefreshCw, WifiOff } from 'lucide-react';
 import { Header } from '@/components/layout/Header';
@@ -47,6 +47,7 @@ function WorkspacePage(props: Workspace) {
 
 export default function Index() {
   const { pathname, hash } = useLocation();
+  const previousPath = useRef(pathname);
   const { user, profile, profileLoading, profileError, completeOnboarding, refreshProfile, signOut } = useAuth();
   const { subjects, data: selections, isPending, isError, refetch } = useResolvedSubjects();
   const study = useStudy(user?.id ?? '', subjects);
@@ -74,7 +75,9 @@ export default function Index() {
     return () => { document.title = 'Study Buddy Hub'; };
   }, [pathname, title]);
   useEffect(() => {
-    if (!pending && !hash) document.getElementById('workspace')?.focus({ preventScroll: true });
+    if (pending) return;
+    if (previousPath.current !== pathname && !hash) document.getElementById('workspace')?.focus({ preventScroll: true });
+    previousPath.current = pathname;
   }, [pathname, pending, hash]);
 
   if (pending) return <AuthLoadingScreen />;

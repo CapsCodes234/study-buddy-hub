@@ -5,7 +5,7 @@ import { useAuth } from "@/features/auth/useAuth";
 import { AuthLoadingScreen } from "./AuthLoadingScreen";
 
 export function ProtectedRoute() {
-  const { user, loading } = useAuth();
+  const { user, loading, explicitSignOut } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -17,7 +17,7 @@ export function ProtectedRoute() {
       <Navigate
         to="/login"
         replace
-        state={{ from: `${location.pathname}${location.search}${location.hash}` }}
+        state={explicitSignOut ? null : { from: `${location.pathname}${location.search}${location.hash}` }}
       />
     );
   }
