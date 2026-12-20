@@ -3,12 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import type { Page } from '@playwright/test';
 
 const project = 'rrvtqzjzzbidkrezqxbr';
 const origin = process.env.SBH_TEST_ORIGIN || 'http://127.0.0.1:8080';
 const local = /^http:\/\/127\.0\.0\.1:(8080|4173)$/.test(origin);
 const hosted = origin === 'https://study-buddy-hub.vercel.app' ||
-  /^https:\/\/study-buddy-hub-[a-z0-9-]+-capscodes234s-projects\.vercel\.app$/.test(origin);
+  (process.env.SBH_VERIFIED_PREVIEW === origin &&
+    /^https:\/\/study-buddy(?:-hub)?-[a-z0-9-]+-capscodes234s-projects\.vercel\.app$/.test(origin));
 if (!local && (!hosted || process.env.SBH_HOSTED_QA !== project)) throw Error('Unapproved QA origin.');
 export const api = local ? 'http://127.0.0.1:55321' : 'https://' + project + '.supabase.co';
 export const isLocal = local;
@@ -45,7 +47,23 @@ export function testAccounts() {
   const credentials = keys();
   const options = {auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}};
   const admin = createClient(api,credentials.admin,options);
-  const accounts: {id:string; email:string; marker:string}[] = [];
+  const accounts: {id:string; email:string; marker:string; registration?:boolean}[] = [];
+  async function register(page: Page) {
+    if (!local || new URL(page.url()).origin !== origin) throw Error('Registration tests are local only.');
+    verifyTarget();
+    const marker = randomUUID();
+    const email = 'sbh-v1-qa-' + marker + '@example.com';
+    await page.locator('#display-name').fill(marker);
+    await page.locator('#email').fill(email);
+    await page.locator('#password').fill('Q7a!' + randomUUID());
+    const response = page.waitForResponse(r => r.url().startsWith(api + '/auth/v1/signup') && r.request().method() === 'POST');
+    await page.locator('button[type=submit]').click();
+    const body = await (await response).json();
+    const user = body.user ?? body;
+    if (!user?.id || user.email !== email || user.user_metadata?.display_name !== marker) throw Error('Registration did not create the expected account.');
+    accounts.push({id:user.id,email,marker,registration:true});
+    return email;
+  }
   async function create() {
     verifyTarget();
     const marker = randomUUID();
@@ -59,10 +77,11 @@ export function testAccounts() {
   }
   async function cleanup() {
     const failures: string[] = [];
-    for (const {id,email,marker} of accounts) {
+    for (const {id,email,marker,registration} of accounts) {
       verifyTarget();
       const {data:{user}} = await admin.auth.admin.getUserById(id);
-      if (!user || user.email !== email || user.app_metadata.sbh_qa !== marker || email !== 'sbh-v1-qa-' + marker + '@example.com') {
+      const proof = registration && local ? user?.user_metadata?.display_name : user?.app_metadata?.sbh_qa;
+      if (!user || user.email !== email || proof !== marker || email !== 'sbh-v1-qa-' + marker + '@example.com') {
         failures.push('identity mismatch'); continue;
       }
       const {error} = await admin.auth.admin.deleteUser(id);
@@ -76,5 +95,5 @@ export function testAccounts() {
     console.log('Verified cleanup of',accounts.length,'synthetic accounts');
   }
   const client = () => createClient(api,credentials.public,options);
-  return {create, cleanup, client};
+  return {create, register, cleanup, client};
 }
