@@ -18,7 +18,7 @@ export default defineConfig(() => ({
       manifest: {
         name: "Study Buddy Hub",
         short_name: "StudyBuddy",
-        description: "Personal A-Level exam preparation dashboard",
+        description: "Personal study planner, syllabus tracker and exam practice",
         start_url: "/",
         display: "standalone",
         background_color: "#0f172a",
@@ -31,6 +31,7 @@ export default defineConfig(() => ({
       },
       workbox: {
         cleanupOutdatedCaches: true,
+        globIgnores: ['**/pdf*.js', '**/pdf*.mjs', '**/csv.worker*.js'],
         navigateFallback: "/index.html",
       }
     })

@@ -79,7 +79,7 @@ export function Agenda({ data, subjects, topics }: Omit<Workspace, 'user'>) {
       const days = dayDistance(entry.date, today);
       const when = days < 0 ? 'Overdue' : days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : 'In ' + days + ' days';
       return <li key={entry.id}>
-        <Link to={entry.kind === 'Paper' && entry.subject ? '/' + entry.subject.id + '/papers' : '/exams#' + entry.id}
+        <Link to={entry.kind === 'Paper' && entry.subject ? '/' + entry.subject.id + '/papers?highlight=' + entry.id : '/exams#' + entry.id}
           className="group flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
           <div className="min-w-0 flex-1 basis-40"><p className="font-medium group-hover:underline">{entry.title}</p>
             <p className="text-xs text-muted-foreground">{entry.kind}{entry.subject && ' · ' + entry.subject.name}</p></div>

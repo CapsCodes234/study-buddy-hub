@@ -1,15 +1,23 @@
 # Study Buddy Hub
 
-[Open Study Buddy Hub](https://study-buddy-hub.vercel.app/) · [Architecture and privacy](docs/architecture/V1.md) · [Operations and testing](docs/qa/V1_OPERATIONS.md) · [Release evidence](docs/finalization/V1_VALIDATION.md)
+[Open Study Buddy Hub](https://study-buddy-hub.vercel.app/) · [Architecture and privacy](docs/architecture/V1_1.md) · [Operations and testing](docs/qa/V1_1_OPERATIONS.md) · [Release evidence](docs/releases/v1.1/V1_1_VALIDATION.md)
 
-Study Buddy Hub helps AS & A Level students decide what to revise next. Bring your own syllabus, record confidence as you study, and compare marks across practice papers. Students on other courses can create their own subjects.
+Study Buddy Hub helps students plan revision, from school subjects and A Levels to university modules and independent courses. Bring your own syllabus, record confidence as you study, and compare marks across practice papers. Students on other courses can create their own subjects.
 
-![A personal syllabus in a synthetic Literature workspace](docs/qa/syllabus.png)
+![Study dashboard with three example subjects and a prioritized revision list](docs/qa/dashboard-v1-1.png)
+
+## What changes in v1.1
+
+The dashboard summarizes your work. Use **Subjects → All subjects** to select or manage a course. A global shortcut opens the only active course or asks you to choose. Open a course for its overview, syllabus, notes and papers. **Study progress** compares real ratings and scores across subjects. A stable accent identifies each subject while light, dark, device, contrast and motion preferences stay global.
+
+[Read the student import guide](docs/releases/v1.1/IMPORTING.md) for templates, CSV column mapping, searchable PDF review and an optional external conversion prompt. The app reads files locally and saves confirmed academic records to your account. Save before choosing **Update now**. Other tabs can wait until their work is saved.
+
+![Mathematics syllabus showing sample outcomes, confidence ratings and filters](docs/qa/syllabus-v1-1.png)
 
 ## A typical revision week
 
 1. Create an account and choose up to seven active subjects. The catalogue covers Cambridge International Mathematics (9709), Physics (9702) and Information Technology (9626). Add a custom subject for other courses. Archiving a subject hides it without losing its study records.
-2. Open **Syllabus** and add a chapter, optional subtopic and learning outcome. Or choose **Import CSV** and download the example. Check your exam year and use material you have permission to import. The catalogue provides subject labels. You supply your own outcomes.
+2. Open **Syllabus** and add a chapter, optional subtopic and learning outcome. Or choose **Import CSV or PDF** to review your material and download an example. Check your exam year and use material you have permission to import. The catalogue provides subject labels. You supply your own outcomes.
 3. Add notes, set a chapter deadline and mark outcomes **Needs revision**, **In progress** or **Confident**. The dashboard suggests unfinished work using those ratings and dates.
 4. Use **Papers** to enter a score and maximum, or leave the mark blank to plan an attempt. Compare results for one component. A score of zero counts. Repeated attempts count separately. No examination papers, grade thresholds or forecasts are supplied.
 5. Add sessions, exams and reminders in **Planner**. Scheduled minutes describe your plan. Record what went well and what to do next in your weekly reflection. Reminders appear inside the app.

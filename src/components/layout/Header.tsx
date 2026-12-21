@@ -26,18 +26,19 @@ export function Header({ subjects }: { subjects: Subject[] }) {
           <NavLink to="/" end className={linkStyle}><LayoutDashboard className="hidden size-4 sm:block" aria-hidden />Dashboard</NavLink>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant={selected ? 'secondary' : 'ghost'} className="min-w-0 gap-1 px-2 sm:px-3">
+              <Button variant={selected || pathname === '/subjects' ? 'secondary' : 'ghost'} className="min-w-0 gap-1 px-2 sm:px-3">
                 <BookOpen className="hidden size-4 sm:block" aria-hidden />Subjects <ChevronDown aria-hidden className="size-3.5" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="center" className="w-60 max-w-[90vw]">
+              <DropdownMenuItem asChild><Link to="/subjects" className="font-semibold">All subjects</Link></DropdownMenuItem>
               {subjects.map(subject => <DropdownMenuItem asChild key={subject.id}>
                 <Link to={'/' + subject.id} className="gap-2">
-                  <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: subject.color }} />
+                  <span className="size-2 shrink-0 rounded-full dark:brightness-150" style={{ backgroundColor: subject.color }} />
                   <span className="min-w-0 break-words">{subject.name}</span>
                 </Link>
               </DropdownMenuItem>)}
-              <DropdownMenuItem asChild><Link to="/settings#subjects" className="font-medium">Manage subjects</Link></DropdownMenuItem>
+              <DropdownMenuItem asChild><Link to="/subjects#manage" className="font-medium">Manage subjects</Link></DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           <NavLink to="/exams" className={linkStyle}><CalendarDays className="hidden size-4 sm:block" aria-hidden />Planner</NavLink>

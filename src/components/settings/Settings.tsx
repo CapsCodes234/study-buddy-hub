@@ -7,7 +7,6 @@ import { useTheme } from '@/components/ui/ThemeProvider';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { SubjectManageSection } from '@/components/subjects/SubjectManageSection';
-import { SubjectThemeSettings } from './SubjectThemeSettings';
 import { LegacyImport } from './LegacyImport';
 
 function Profile() {
@@ -83,7 +82,11 @@ export default function Settings(props: Workspace) {
           </details>
         </section>
       </div>
-      <div className="min-w-0 space-y-6"><Appearance /><SubjectThemeSettings /></div>
+      <div className="min-w-0 space-y-6"><Appearance />
+        <section className="panel space-y-3 text-sm"><h2 className="section-title">Course materials</h2>
+          <p>Choose a subject to review a syllabus or assessment file. Each subject has a stable accent. Your app theme stays the same.</p>
+          <Button variant="outline" asChild><Link to="/subjects?open=import">Import CSV or PDF</Link></Button>
+        </section></div>
     </div>
   </>;
 }

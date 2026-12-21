@@ -85,6 +85,10 @@ export function topicsFor(data: StudyData, subjects: ActiveSubject[]): Topic[] {
 
 export const normalize = (s: string) => s.trim().normalize('NFC').replace(/\s+/g, ' ').toLowerCase();
 
+export function stageOf(node: Node) {
+  return node.description?.startsWith('Stage: ') ? node.description.slice(7) : undefined;
+}
+
 export function topicKey(row: SyllabusRow) {
   return JSON.stringify([row.mainTopic, row.subtopic, row.bulletText].map(normalize));
 }
@@ -93,42 +97,51 @@ export function topicKey(row: SyllabusRow) {
 // rolls back all rows. Reuse existing chapters on subsequent CSV imports.
 export function prepareTopics(
   userId: string, subjectId: string, existing: Node[], inputs: SyllabusRow[],
-  source: 'manual' | 'csv' | 'legacy', newId = () => crypto.randomUUID() as string,
+  source: 'manual' | 'csv' | 'legacy', newId: (identity: string) => string = () => crypto.randomUUID(),
+  reviewed = false,
 ) {
   const lookup = new Map<string, string>();
   const rows: Insert<'custom_syllabus_nodes'>[] = [];
   const outcomes: string[] = [];
   let order = 0;
-  const key = (type: string, parent: string | null, title: string) => JSON.stringify([type, parent, normalize(title)]);
+  const duplicates: number[] = [];
+  // A reviewed sheet may distinguish x from X, different codes or different stages.
+  // Manual and legacy callers retain their original space/case-insensitive matching.
+  const key = (type: string, parent: string | null, title: string, code?: string | null, level?: string) =>
+    JSON.stringify([type, parent, reviewed ? title.trim().normalize('NFC') : normalize(title),
+      reviewed ? code?.trim() || '' : '', reviewed ? level || '' : '']);
   for (const node of existing) {
     if (node.user_id !== userId || node.user_subject_id !== subjectId || node.deleted_at) continue;
-    lookup.set(key(node.node_type, node.parent_id, node.title), node.id);
+    lookup.set(key(node.node_type, node.parent_id, node.title, node.node_code, stageOf(node)), node.id);
     order = Math.max(order, node.sort_order + 1);
   }
-  function add(type: string, parent: string | null, title: string, code?: string) {
-    const identity = key(type, parent, title);
+  function add(type: string, parent: string | null, title: string, code?: string, level?: string) {
+    const identity = key(type, parent, title, code, level?.trim());
     const found = lookup.get(identity);
     if (found) return found;
-    const id = newId();
+    const id = newId(identity);
     lookup.set(identity, id);
     rows.push({
       id, user_id: userId, user_subject_id: subjectId, parent_id: parent, node_type: type,
       title: title.trim(), node_code: code?.trim() || null, sort_order: order++,
       client_operation_id: id, source_type: source,
+      description: reviewed && level?.trim() ? 'Stage: ' + level.trim() : null,
     });
     if (type === 'learning_outcome') outcomes.push(id);
     return id;
   }
-  for (const input of inputs) {
+  for (const [index,input] of inputs.entries()) {
     if (!input.mainTopic.trim() || !input.bulletText.trim() ||
         input.mainTopic.length > 250 || input.subtopic.length > 250 || input.bulletText.length > 2000) {
       throw new StudyError('Enter a chapter and outcome. Limit chapter and subtopic names to 250 characters and outcomes to 2,000.');
     }
     const chapter = add('topic', null, input.mainTopic, input.topicNumber);
     const parent = input.subtopic.trim() ? add('subtopic', chapter, input.subtopic) : chapter;
-    add('learning_outcome', parent, input.bulletText, input.outcomeNumber);
+    const before = outcomes.length;
+    add('learning_outcome', parent, input.bulletText, input.outcomeNumber, input.level);
+    if (before === outcomes.length) duplicates.push(index);
   }
-  return { rows, outcomes, skipped: inputs.length - outcomes.length };
+  return { rows, outcomes, skipped: inputs.length - outcomes.length, duplicates };
 }
 
 export class StudyError extends Error {}

@@ -21,9 +21,9 @@ const LEGACY_SLUG_OVERRIDES: Record<string, string> = {
  * Preserves the original colors for legacy subjects
  */
 const LEGACY_COLORS: Record<string, string> = {
-  'math': 'hsl(222, 47%, 20%)',
-  'physics': 'hsl(173, 58%, 39%)',
-  'it': 'hsl(38, 92%, 50%)',
+  'math': 'hsl(224, 65%, 46%)',
+  'physics': 'hsl(172, 75%, 29%)',
+  'it': 'hsl(25, 85%, 37%)',
 };
 
 /**
@@ -37,7 +37,8 @@ const LEGACY_COLORS: Record<string, string> = {
  */
 export function catalogueSlugToUiId(slug: string): string {
   const normalized = slug.toLowerCase().trim();
-  return LEGACY_SLUG_OVERRIDES[normalized] || normalized;
+  return Object.prototype.hasOwnProperty.call(LEGACY_SLUG_OVERRIDES, normalized) ? LEGACY_SLUG_OVERRIDES[normalized] :
+    /^(subjects|analytics|settings|exams|login|signup|auth|reset-password)$/.test(normalized) ? 'course-'+normalized : normalized;
 }
 
 /**
@@ -50,7 +51,7 @@ export function catalogueSlugToUiId(slug: string): string {
  */
 export function getFallbackColor(uiId: string): string {
   // Preserve legacy colors for backward compatibility
-  if (LEGACY_COLORS[uiId]) {
+  if (Object.prototype.hasOwnProperty.call(LEGACY_COLORS, uiId)) {
     return LEGACY_COLORS[uiId];
   }
 
@@ -60,9 +61,9 @@ export function getFallbackColor(uiId: string): string {
     hash = uiId.charCodeAt(i) + ((hash << 5) - hash);
   }
 
-  const hue = Math.abs(hash % 360);
-  // Use moderate saturation and lightness for readability
-  return `hsl(${hue}, 60%, 40%)`;
+  const hue = [215, 279, 318, 350, 16, 145, 195, 207, 286][Math.abs(hash % 9)];
+  // Lower the green swatch's lightness to keep contrast on pale surfaces.
+  return `hsl(${hue}, 65%, ${hue===145?31:39}%)`;
 }
 
 /**

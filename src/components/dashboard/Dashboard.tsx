@@ -4,6 +4,7 @@ import { useAuth } from '@/features/auth/useAuth';
 import { Agenda, ConfidenceBar, Priorities, RecentAttempts } from '@/components/study/Summary';
 import { Button } from '@/components/ui/button';
 import { displayDate, summarize, type Workspace } from '@/features/study/model';
+import { destination } from '@/features/subjects/destinations';
 import { useToday } from '@/features/study/useToday';
 
 export default function Dashboard({ subjects, topics, data }: Workspace) {
@@ -36,14 +37,20 @@ export default function Dashboard({ subjects, topics, data }: Workspace) {
           <h2 className="text-xl font-semibold tracking-tight">Start with your first outcome</h2>
           <p className="mt-2 text-sm leading-relaxed">Add the topics from your syllabus and rate your confidence. You can also log a paper straight away.</p>
         </div>
-        <Button variant="secondary" className="max-w-full" asChild><Link to={'/' + subjects[0].id + '/syllabus'}><BookOpen />Open syllabus</Link></Button>
+        <Button variant="secondary" className="max-w-full" asChild><Link to={destination(subjects,'syllabus')}><BookOpen />Open syllabus</Link></Button>
       </section>}
+    <nav aria-label="Quick actions" className="flex flex-wrap gap-2">
+      {(['syllabus','papers','notes','import'] as const).map((action,i)=>
+        <Button key={action} size="sm" variant="outline" asChild><Link to={destination(subjects,action)}>
+          {['Syllabus','Past papers','Notes','Import CSV or PDF'][i]}</Link></Button>)}
+      <Button size="sm" variant="outline" asChild><Link to="/analytics">Study progress</Link></Button>
+    </nav>
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
       <div className="min-w-0 space-y-5">
         <section className="panel">
           <div className="action-row">
-            <h2 className="section-title">My subjects</h2>
-            <Button asChild variant="link" size="sm"><Link to="/settings#subjects"><Plus />Manage</Link></Button>
+            <h2 className="section-title"><Link to="/subjects">My subjects</Link></h2>
+            <Button asChild variant="link" size="sm"><Link to="/subjects"><Plus />Manage</Link></Button>
           </div>
           <ul className="divide-y">{subjects.map(subject => {
             const list = topics.filter(t => t.subjectId === subject.id);
@@ -52,7 +59,7 @@ export default function Dashboard({ subjects, topics, data }: Workspace) {
             return <li key={subject.id} className="space-y-3 py-5 last:pb-1">
               <Link className="group flex items-center justify-between gap-2" to={'/' + subject.id}>
                 <h3 className="flex min-w-0 items-center gap-2 font-semibold group-hover:underline">
-                  <span className="h-5 w-1.5 shrink-0 rounded-sm" style={{ background: subject.color }} />{subject.name}
+                  <span className="h-5 w-1.5 shrink-0 rounded-sm dark:brightness-150" style={{ background: subject.color }} />{subject.name}
                 </h3><ArrowUpRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
               </Link>
               {list.length > 0 && <ConfidenceBar topics={list} />}

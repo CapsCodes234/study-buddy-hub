@@ -127,6 +127,7 @@ export function SubjectSelectionGate({
         (catalogueSubjectId, sortOrder) => addCatalogueSubject.mutateAsync({
           catalogueSubjectId,
           sortOrder,
+          batch: true,
         }),
       );
     const successCount = successfulIds.length;

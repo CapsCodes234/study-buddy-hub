@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { ConfidenceBar } from '@/components/study/Summary';
 import { CsvDialog } from '@/components/study/CsvDialog';
 import { TopicDialog, type TopicAction } from '@/components/study/TopicDialog';
-import { displayDate, normalize, type SubjectWorkspace, type Topic } from '@/features/study/model';
+import { displayDate, normalize, stageOf, type SubjectWorkspace, type Topic } from '@/features/study/model';
 import { rateTopic } from '@/features/study/syllabus';
 import { useSave } from '@/features/study/useStudy';
 import { cn } from '@/lib/utils';
@@ -24,6 +24,7 @@ function Outcome({ row, focus, edit }: {row: Topic; focus: boolean; edit: (actio
   return <li id={row.id} tabIndex={-1} className={cn('space-y-3 rounded-md px-2 py-4', focus && 'bg-secondary')}>
     <div className="flex items-start justify-between gap-2">
       <div className="min-w-0">
+        {stageOf(row.node) && <span className="text-xs font-semibold text-muted-foreground">{stageOf(row.node)}</span>}
         {row.subtopic && <p className="mb-1 text-xs font-medium text-muted-foreground">{row.subtopic}</p>}
         <p className="whitespace-pre-wrap text-sm leading-relaxed">{row.outcomeNumber && row.outcomeNumber + ' · '}{row.bulletText}</p>
       </div>
@@ -50,10 +51,11 @@ function Outcome({ row, focus, edit }: {row: Topic; focus: boolean; edit: (actio
 
 export default function SubjectSyllabus(props: SubjectWorkspace) {
   const { subject, data, topics } = props;
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const highlight = params.get('highlight');
   const [action, setAction] = useState<TopicAction | null>(null);
   const [csv, setCsv] = useState(false);
+  const importing = params.get('import') === '1';
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [collapsed, setCollapsed] = useState(new Set<string>());
@@ -74,13 +76,13 @@ export default function SubjectSyllabus(props: SubjectWorkspace) {
     <div className="action-row">
       <h2 className="section-title">Syllabus</h2>
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={() => setCsv(true)}><FileUp />Import CSV</Button>
+        <Button variant="outline" onClick={() => setCsv(true)}><FileUp />Import CSV or PDF</Button>
         <Button onClick={() => setAction({kind: 'new'})}><Plus />Add outcome</Button>
       </div>
     </div>
     {!list.length ? <section className="panel space-y-2">
       <h3 className="font-semibold">Build your own syllabus</h3>
-      <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">Use the syllabus for your exam year. Add a chapter and what you want to learn, or import a CSV. There’s no preloaded official syllabus.</p>
+      <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">Use the syllabus for your exam year. Add a chapter and what you want to learn, or review a CSV or searchable PDF. There’s no preloaded official syllabus.</p>
     </section> : <>
       <div className="panel space-y-5">
         <ConfidenceBar topics={list} />
@@ -118,6 +120,6 @@ export default function SubjectSyllabus(props: SubjectWorkspace) {
       {visible.length > limit && <Button variant="outline" onClick={() => setLimit(limit + 50)}>Show more outcomes</Button>}
     </>}
     {action && <TopicDialog {...props} action={action} onClose={() => setAction(null)} />}
-    {csv && <CsvDialog {...props} kind="syllabus" onClose={() => setCsv(false)} />}
+    {(csv || importing) && <CsvDialog {...props} kind="syllabus" onClose={() => {setCsv(false); if(importing) setParams({}, {replace:true});}} />}
   </>;
 }

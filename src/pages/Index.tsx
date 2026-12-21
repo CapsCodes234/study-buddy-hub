@@ -14,6 +14,9 @@ import { useStudy } from '@/features/study/useStudy';
 
 const Dashboard = lazy(() => import('@/components/dashboard/Dashboard'));
 const Settings = lazy(() => import('@/components/settings/Settings'));
+const Subjects = lazy(() => import('@/pages/Subjects'));
+const Analytics = lazy(() => import('@/pages/Analytics'));
+const Notes = lazy(() => import('@/pages/subjects/Notes'));
 const Exams = lazy(() => import('@/pages/Exams'));
 const SubjectOverview = lazy(() => import('@/pages/subjects/SubjectOverview'));
 const SubjectSyllabus = lazy(() => import('@/pages/subjects/SubjectSyllabus'));
@@ -23,6 +26,8 @@ function WorkspacePage(props: Workspace) {
   const { subjectId } = useParams();
   const { pathname } = useLocation();
   const path = pathname.replace(/\/+$/, '');
+  if (path === '/subjects') return <Subjects {...props} />;
+  if (path === '/analytics') return <Analytics {...props} />;
   if (path === '/settings') return <Settings {...props} />;
   if (path === '/exams') return <Exams {...props} />;
   if (!subjectId) return <Dashboard {...props} />;
@@ -33,11 +38,11 @@ function WorkspacePage(props: Workspace) {
     <p>Check the link or restore this subject from settings.</p>
     <Button asChild><Link to="/settings#subjects">Manage subjects</Link></Button>
   </section>;
-  const Page = path.endsWith('/syllabus') ? SubjectSyllabus : path.endsWith('/papers') ? SubjectPapers : SubjectOverview;
+  const Page = path.endsWith('/notes') ? Notes : path.endsWith('/syllabus') ? SubjectSyllabus : path.endsWith('/papers') ? SubjectPapers : SubjectOverview;
   return <>
     <div>
-      <Link to="/" className="text-sm text-muted-foreground hover:underline">All subjects</Link>
-      <h1 className="page-title my-2 flex items-center gap-3"><span className="h-7 w-1.5 shrink-0 rounded" style={{ background: 'hsl(var(--subject-primary, var(--accent)))' }} />{subject.name}</h1>
+      <Link to="/subjects" className="text-sm text-muted-foreground hover:underline">All subjects</Link>
+      <h1 className="page-title my-2 flex items-center gap-3"><span className="h-7 w-1.5 shrink-0 rounded dark:brightness-150" style={{ background: subject.color }} />{subject.name}</h1>
       {subject.catalogueCode && <p className="text-sm text-muted-foreground">Cambridge International AS &amp; A Level · {subject.catalogueCode}</p>}
       <SubjectTabs className="mt-4" subjectId={subject.id} />
     </div>
@@ -68,10 +73,10 @@ export default function Index() {
   const pending = !user || profileLoading || isPending || study.pending;
   const failed = Boolean(profileError || isError || study.failed);
   const available = !!(profile && selections && !study.missing);
-  const picking = !subjects.length && !/^\/settings\/?$/.test(pathname);
+  const picking = !subjects.length && (pathname === '/' || /^\/exams\/?$/.test(pathname));
   const title = subjects.find(subject => subject.id === pathname.split('/')[1])?.name;
   useEffect(() => {
-    document.title = (title || (pathname === '/' ? 'Dashboard' : pathname === '/exams' ? 'Planner' : 'Study')) + ' · Study Buddy Hub';
+    document.title = (title || (pathname === '/' ? 'Dashboard' : pathname === '/exams' ? 'Planner' : pathname === '/subjects' ? 'Subjects' : pathname === '/analytics' ? 'Progress' : 'Settings')) + ' · Study Buddy Hub';
     return () => { document.title = 'Study Buddy Hub'; };
   }, [pathname, title]);
   useEffect(() => {
@@ -112,7 +117,15 @@ export default function Index() {
       {available && (profile.onboarding_status !== 'completed'
         ? <OnboardingModal open onComplete={() => onboarding(completeOnboarding)} onSignOut={() => onboarding(signOut)}
             completing={onboardingSaving} errorMessage={onboardingError} />
-        : picking ? <SubjectSelectionGate bullets={[]} pastPapers={[]} onComplete={() => void refetch()} />
+        : picking ? <>
+          <div className="action-row panel text-sm"><p>Choose your first subject below or add a custom course. Archived work is still available.</p>
+            <Button asChild variant="outline"><Link to="/subjects">Add or restore a subject</Link></Button>
+          </div>
+          {pathname !== '/' && <Suspense fallback={<p role="status">Opening planner…</p>}>
+            <Exams user={user.id} subjects={subjects} topics={topics} data={study.data} />
+          </Suspense>}
+          <SubjectSelectionGate bullets={[]} pastPapers={[]} onComplete={() => void refetch()} />
+        </>
         : <Suspense fallback={<p role="status">Opening workspace…</p>}>
             <WorkspacePage user={user.id} subjects={subjects} topics={topics} data={study.data} />
           </Suspense>)}
