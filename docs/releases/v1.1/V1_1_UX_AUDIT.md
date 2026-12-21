@@ -11,3 +11,11 @@
 | PWA1 | Medium | Owner saw an old version after release. | Verifiable update action. Existing prompt depends on tab state and transient notification. Historical cause unproven. | Pending two-build test |
 
 The baseline browser walkthrough exercised public entry, login, zero subjects, initial multi-selection, dashboard shortcut, syllabus file picker, cancellation, invalid subject and settings. Rerun full student journeys and add route, import, update and accessibility probes before merge.
+
+## Evidence at b3096f1 and follow-up
+
+- NAV1 and NAV2 fixed. Edge confirmed multiple selections, explicit target choice, history and global papers. The dashboard's conditional shortcut handles one subject. Subjects has its own protected route, active course links and manager.
+- NAV3 fixed for the dashboard and subject picker. First run through /exams found the empty planner lacked onboarding tabs. A follow-up restores the selector alongside the planner. Check V1_1_VALIDATION.md for retest status.
+- IMP1 and IMP2 fixed. All original rows reconciled. Tested ambiguous columns, conflict acknowledgement, independent components, failure between sections, retry and owner isolation. The corrected PDF test uses the accessible textbox role for prefilled text.
+- APP1 fixed. Former global subject overrides are inactive. Unknown global appearance preferences fall back to system. Edge exercised historical Physics storage with dark system mode. Verify final accent contrast visually before sign-off.
+- PWA1 mitigated. A real v1.0 to v1.1 upgrade passed without cache clearing. A second worker transition preserved another tab's input. The original user's browser cause cannot be established retrospectively.

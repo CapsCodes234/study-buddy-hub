@@ -73,7 +73,7 @@ export default function Index() {
   const pending = !user || profileLoading || isPending || study.pending;
   const failed = Boolean(profileError || isError || study.failed);
   const available = !!(profile && selections && !study.missing);
-  const picking = !subjects.length && pathname === '/';
+  const picking = !subjects.length && (pathname === '/' || /^\/exams\/?$/.test(pathname));
   const title = subjects.find(subject => subject.id === pathname.split('/')[1])?.name;
   useEffect(() => {
     document.title = (title || (pathname === '/' ? 'Dashboard' : pathname === '/exams' ? 'Planner' : pathname === '/subjects' ? 'Subjects' : pathname === '/analytics' ? 'Progress' : 'Settings')) + ' · Study Buddy Hub';
@@ -121,6 +121,9 @@ export default function Index() {
           <div className="action-row panel text-sm"><p>Choose your first subject below or add a custom course. Archived work is still available.</p>
             <Button asChild variant="outline"><Link to="/subjects">Add or restore a subject</Link></Button>
           </div>
+          {pathname !== '/' && <Suspense fallback={<p role="status">Opening planner…</p>}>
+            <Exams user={user.id} subjects={subjects} topics={topics} data={study.data} />
+          </Suspense>}
           <SubjectSelectionGate bullets={[]} pastPapers={[]} onComplete={() => void refetch()} />
         </>
         : <Suspense fallback={<p role="status">Opening workspace…</p>}>
