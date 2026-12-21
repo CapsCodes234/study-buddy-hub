@@ -39,7 +39,7 @@ export function useSubjectMutations() {
   const addCatalogueSubject = useMutation({
     networkMode: 'always',
     retry: false,
-    mutationFn: async (input: string | { catalogueSubjectId: string; sortOrder?: number }) => {
+    mutationFn: async (input: string | { catalogueSubjectId: string; sortOrder?: number; batch?: boolean }) => {
       if (!userId) throw new Error('Authentication required');
 
       const catalogueSubjectId = typeof input === 'string' ? input : input.catalogueSubjectId;
@@ -66,7 +66,9 @@ export function useSubjectMutations() {
         sortOrder
       );
     },
-    onSuccess: () => {
+    onSuccess: (_, input) => {
+      // Initial multi-selection refreshes once after all confirmed writes.
+      if (typeof input === 'object' && input.batch) return;
       // Invalidate user subject queries
       if (userId) {
         return queryClient.invalidateQueries({ queryKey: subjectQueryKeys.user(userId) });

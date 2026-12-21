@@ -88,6 +88,9 @@ export function AppRoutes() {
       <Route element={<ProtectedRoute />}>
         <Route element={<ProtectedSubjectRoutes />}>
           <Route path="/settings" element={<AuthenticatedIndex />} />
+          <Route path="/subjects" element={<AuthenticatedIndex />} />
+          <Route path="/analytics" element={<AuthenticatedIndex />} />
+          <Route path="/:subjectId/notes" element={<AuthenticatedIndex />} />
           <Route path="/exams" element={<AuthenticatedIndex />} />
 
           <Route path="/:subjectId" element={<AuthenticatedIndex />} />

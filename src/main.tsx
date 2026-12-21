@@ -1,6 +1,6 @@
 import { Component, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { toast } from 'sonner';
+import { registerUpdates } from './appUpdates';
 import './index.css';
 
 function Unavailable() {
@@ -24,24 +24,6 @@ void import('./App').then(({default:App}) => {
   root.render(<AppBoundary><App /></AppBoundary>);
 }).catch(() => root.render(<Unavailable />));
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  void import('virtual:pwa-register').then(({ registerSW }) => {
-    const update = registerSW({
-      immediate: true,
-      onNeedRefresh() {
-        toast('Update available', {
-          description: 'Save any open work, then reload to use the new version.',
-          duration: Infinity,
-          action: { label: 'Reload', onClick: () => void update(true) },
-          cancel: { label: 'Later', onClick: () => undefined },
-        });
-      },
-      onRegisteredSW(_url, registration) {
-        if (!registration) return;
-        document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible' && navigator.onLine) void registration.update().catch(() => undefined);
-        });
-      },
-    });
-  }).catch(() => { /* Registration is optional. The online app remains usable. */ });
+if (import.meta.env.PROD) {
+  void registerUpdates().catch(() => { /* Online use remains available even if registration fails. */ });
 }

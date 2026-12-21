@@ -59,7 +59,7 @@ export default function SubjectPapers(props: SubjectWorkspace) {
     </details>
     {!!plans.length && <section className="panel">
       <h3 className="section-title">Unmarked papers</h3>
-      {plans.map(plan => <div className="action-row mt-3 border-t pt-3" key={plan.id}>
+      {plans.map(plan => <div className="action-row mt-3 border-t pt-3" key={plan.id} id={plan.id} tabIndex={-1}>
         <div><p className="font-medium">{plan.title}</p><p className="text-sm text-muted-foreground">{displayDate(plan.start_at)} · {readPlan(plan)?.maximum} marks</p></div>
         <Button variant="outline" onClick={() => setAction({kind:'paper',plan})}>Review plan</Button>
       </div>)}

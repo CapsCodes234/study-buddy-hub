@@ -134,7 +134,9 @@ export function analyzePages(pages:SheetPage[]) {
           lines.slice(i+1,i+6).some(l=>l.text.startsWith(numbered[1]+'.'));
         if(chapter.test(text) || paired || (numbered && size>=13 && !expectList) ||
             (!numbered && !sub && size>=14 && !subheading.test(text) && text.length<130 && !marker.test(text))) {
-          mainTopic=trimTitle(text); subtopic=''; current=undefined;expectList=false;continue;
+          const title=trimTitle(text);
+          if(!mainTopic.startsWith(title+' (') && !title.startsWith(mainTopic+' (')) mainTopic=title;
+          subtopic=''; current=undefined;expectList=false;continue;
         }
         if(sub || subheading.test(text)) {
           current=undefined;expectList=false;
