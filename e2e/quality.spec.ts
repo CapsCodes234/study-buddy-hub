@@ -55,7 +55,7 @@ test('responsive layouts, custom subject lifecycle and keyboard navigation',asyn
     await widths(p,'dashboard');
     await checkAxe(p,'dashboard');
     await link('Open syllabus').click();
-    await button('Import CSV').click();
+    await button('Import CSV or PDF').click();
     const csv = 'Main Topic,Subtopic,Bullet,Level\nDrama,Comedy,Identify the protagonist,AS\nDrama,Comedy,Analyse dialogue,A2';
     await p.locator('input[type=file]').setInputFiles({name:'study.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
     await expect(p.getByText('2 new · 0 duplicates skipped')).toBeVisible();

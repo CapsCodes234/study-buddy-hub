@@ -49,12 +49,12 @@ export default function SubjectPapers(props: SubjectWorkspace) {
       <p className="my-3 text-sm text-muted-foreground">Set your own paper codes, marks and durations to reuse when logging attempts.</p>
       {components.map(component => <div key={component.id} className="action-row border-t py-2 text-sm">
         <p>{[component.name,component.paper_code,component.total_marks && component.total_marks + ' marks',
-          component.duration_minutes && component.duration_minutes + ' min'].filter(Boolean).join(' · ')}</p>
+          component.duration_minutes && component.duration_minutes + ' min', component.weighting_percent != null && component.weighting_percent + '% weighting'].filter(Boolean).join(' · ')}</p>
         <Button variant="ghost" size="sm" onClick={() => setAction({kind:'component', component})}><Pencil />Edit component</Button>
       </div>)}
       <div className="mt-2 flex flex-wrap gap-2">
         <Button variant="outline" onClick={() => setAction({kind:'component'})}><Plus />Add component</Button>
-        <Button variant="outline" onClick={() => setAction({kind:'csv'})}><FileUp />Import CSV</Button>
+        <Button variant="outline" onClick={() => setAction({kind:'csv'})}><FileUp />Import CSV or PDF</Button>
       </div>
     </details>
     {!!plans.length && <section className="panel">
