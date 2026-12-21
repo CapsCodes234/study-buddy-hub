@@ -89,7 +89,7 @@ test('global actions, independent CSV sections and local PDF review persist for 
     await upload('outline.pdf',coursePDF(['Chapter 2 Functions','2.1 Inverses','- Test an inverse','- Compare functions']));
     await expect(p.getByText('2 new · 0 duplicates skipped')).toBeVisible();
     await button('Edit outcome 1').click();
-    await dialog.getByRole('textbox',{name:'Learning outcome',exact:true}).fill('Prove the inverse');
+    await dialog.getByRole('textbox',{name:'Learning outcome',exact:true}).fill('=2×π and prove the inverse');
     await p.getByLabel('Include outcome 2').uncheck();
     const download=p.waitForEvent('download');
     await button('Download reviewed CSV').click();
@@ -98,7 +98,7 @@ test('global actions, independent CSV sections and local PDF review persist for 
     await button('Import rows').click();
     await expect(dialog).toHaveCount(0);
     await p.reload();
-    await expect(p.getByText('Prove the inverse',{exact:true})).toBeVisible();
+    await expect(p.getByText('=2×π and prove the inverse',{exact:true})).toBeVisible();
     await expect(p.getByText('Compare functions',{exact:true})).toHaveCount(0);
     await button('Import CSV or PDF').click();
     await upload('reviewed.csv',await readFile(await csvFile.path()));

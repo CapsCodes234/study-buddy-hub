@@ -39,6 +39,14 @@ describe('indexed import contract',()=>{
     const draft=parse('Chapter,Outcome\nA,=2×π');
     expect(reviewedCSV(draft,true,false)).toContain("'=2×π");
     expect(draft.syllabus[0].bulletText).toBe('=2×π');
+    expect(parse(reviewedCSV(draft,true,false)).syllabus[0].bulletText).toBe('=2×π');
+  });
+  it('restores only its own guards across repeated CSV downloads',()=>{
+    const draft=parse("Chapter,Outcome\nA,'=keep\nB,-x² + 2\nC,+3\nD,@t");
+    const csv=reviewedCSV(draft,true,false);
+    expect(csv).toContain("'-x² + 2");
+    expect(parse(csv).syllabus.map(o=>o.bulletText)).toEqual(["'=keep","-x² + 2","+3","@t"]);
+    expect(reviewedCSV(parse(csv),true,false)).toBe(csv);
   });
   it.each([{marks:'0'},{marks:'3x'},{duration:'100.2'},{duration:'1441'},{weight:'100.01%'},{weight:'-20%'}])('rejects invalid assessment %j',invalid=>{
     expect(componentIssue({componentName:'Exam',paperCode:'1',marks:'10',duration:'',weight:'',...invalid} as Assessment)).not.toBe('');

@@ -1,17 +1,23 @@
-import { basic, fields, keys, type Draft, type Field } from './csvImport';
+import { basic, fields, keys, guardHeader, formulaLike, type Draft, type Field } from './csvImport';
 
 export const contracts = {basic,advanced:keys};
 export type Format = keyof typeof contracts;
 const headers = (format:Format) => contracts[format].map(k=>fields[k][0]).join(',');
 const escape = (text:string) => {
   // Spreadsheet apps can evaluate a quoted formula. Protect the download only.
-  const safe = /^[\s\p{Cc}]*[=+\-@＝＋－＠]/u.test(text) || /^[\t\r\n]/.test(text) ? "'"+text : text;
+  const safe = formulaLike(text) ? "'"+text : text;
   return /[",\r\n]/.test(safe) ? '"'+safe.replace(/"/g,'""')+'"' : safe;
 };
 type Values = Partial<Record<Field,string>>;
 function encode(format:Format, rows:Values[]) {
-  const lines=rows.map(r=>contracts[format].map(k=>escape(r[k]??'')).join(','));
-  return '\uFEFF'+[headers(format),...lines].join('\r\n')+'\r\n';
+  const guards=rows.map(r=>contracts[format].filter(k=>formulaLike(r[k]??'')).join(' '));
+  const mark=format==='advanced' && guards.some(Boolean);
+  const lines=rows.map((r,i)=>{
+    const values=contracts[format].map(k=>escape(r[k]??''));
+    if(mark) values.push(guards[i]?'guard:'+guards[i]:'');
+    return values.join(',');
+  });
+  return '\uFEFF'+[headers(format)+(mark?','+guardHeader:''),...lines].join('\r\n')+'\r\n';
 }
 
 const example:Values = { mainTopic:'Algebra', subtopic:'Graphs', bulletText:'Sketch y = x² and label the vertex' };
@@ -35,7 +41,7 @@ export function reviewedCSV(draft:Draft, syllabus:boolean, components:boolean) {
   if(components) for(const c of draft.components) if(!c.excluded) rows.push({
     componentName:c.componentName,paperCode:c.paperCode,marks:c.marks,duration:c.duration,weight:c.weight,
   });
-  if (rows.length) Object.assign(rows[0],{subject,board,qualification,...(!syllabus?{level}:{})});
+  if (rows.length) Object.assign(rows[0],{subject,board,qualification,...(!syllabus||!draft.syllabus.some(o=>!o.excluded)?{level}:{})});
   return encode('advanced',rows);
 }
 

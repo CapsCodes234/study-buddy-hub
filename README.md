@@ -1,6 +1,6 @@
 # Study Buddy Hub
 
-[Open Study Buddy Hub](https://study-buddy-hub.vercel.app/) · [Architecture and privacy](docs/architecture/V1.md) · [Operations and testing](docs/qa/V1_OPERATIONS.md) · [Release evidence](docs/finalization/V1_VALIDATION.md)
+[Open Study Buddy Hub](https://study-buddy-hub.vercel.app/) · [Architecture and privacy](docs/architecture/V1_1.md) · [Operations and testing](docs/qa/V1_1_OPERATIONS.md) · [Release evidence](docs/releases/v1.1/V1_1_VALIDATION.md)
 
 Study Buddy Hub helps students plan revision, from school subjects and A Levels to university modules and independent courses. Bring your own syllabus, record confidence as you study, and compare marks across practice papers. Students on other courses can create their own subjects.
 

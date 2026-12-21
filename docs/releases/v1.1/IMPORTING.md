@@ -26,6 +26,8 @@ Select a searchable PDF up to 15 MB and 120 pages. Headings, numbered lists, bul
 
 For a different layout choose **Convert a document with an external AI assistant** and copy the basic or advanced prompt. Check the service's privacy terms, remove sensitive information and verify every row. Study Buddy Hub does not send files to that assistant. The reviewed CSV is a private plaintext download. Formula-like cells receive a protective apostrophe.
 
+Keep the final **Study Buddy protected fields v1** column when a reviewed download contains protected expressions. On reimport it identifies the protective apostrophes to remove. A literal apostrophe in a normal sheet stays part of your work. Check the preview if another spreadsheet program has changed the file.
+
 ## Interrupted saves
 
 Stay online. Records are added in batches of up to 150. An interruption can leave completed batches saved. Check refreshed counts and retry the remaining rows. After reopening, select the same file, target and corrections again. Exact matching outcomes under the same hierarchy, codes and level are skipped. Existing notes and ratings are retained. Older JSON backups use the separate Settings transfer tool.

@@ -41,6 +41,10 @@ export type Draft = {
 export function emptyDraft(): Draft {
   return {syllabus:[], components:[], metadata:blankMeta(), warnings:[], ignored:[], blanks:0, headers:0};
 }
+// Only undo our own per-cell escape markers. An unmarked apostrophe is student text.
+export const guardHeader='Study Buddy protected fields v1';
+export const formulaLike=(s:string)=>/^[\s\p{Cc}]*[=+\-@＝＋－＠]/u.test(s)||/^[\t\r\n]/.test(s);
+
 export const csvMax = 5_000_000;
 export const maxRecords = 10000;
 const key = (s:string) => s.trim().toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -97,6 +101,21 @@ export function readSheet(text:string, separator?:string):Sheet {
   const first = rows.findIndex(r=>r.some(Boolean));
   const columns = rows[first] ?? [];
   if (first < 0 || !rows.slice(first+1).some(r=>r.some(Boolean))) throw Error('Add at least one row below the headers.');
+  // Reviewed downloads use a final marker column listing only protected header names.
+  // No document content is evaluated. Every subsequent export re-applies the guard.
+  if (columns[columns.length-1]===guardHeader && columns.length===keys.length+1 &&
+      keys.every((k,i)=>columns[i]===fields[k][0]) && rows.slice(first+1).every(row=>
+        !row.some(Boolean) || (row.length===columns.length && (!row[keys.length] ||
+        /^guard:[a-zA-Z]+(?: [a-zA-Z]+)*$/.test(row[keys.length]))))) {
+    columns.pop();
+    for(const row of rows.slice(first+1)){
+      const escaped=row.pop()?.slice(6).split(' ') || [];
+      keys.forEach((k,i)=>{
+        const value=row[i] || '';
+        if(escaped.includes(k) && value.startsWith("'") && formulaLike(value.slice(1))) row[i]=value.slice(1);
+      });
+    }
+  }
   const width = columns.length;
   const longest = rows.reduce((n,r)=>Math.max(n,r.length),width);
   while (columns.length < longest) columns.push('');

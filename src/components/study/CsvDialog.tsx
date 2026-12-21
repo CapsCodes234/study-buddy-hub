@@ -35,7 +35,6 @@ export function CsvDialog({user,subject,data,onClose,kind}:Props){
   const [ids]=useState(operationIds);
   const request=useRef<AbortController>();
   const dialog=useRef<HTMLDivElement>(null);
-  const chooser=useRef<HTMLInputElement>(null);
   useEffect(()=>()=>request.current?.abort(),[]);
   const mapError=sheet?mappingIssue(mapping):'';
   const pendingMap=!!sheet && mapping.some((v,i)=>v!==sheet.mapping[i]);
@@ -120,8 +119,8 @@ export function CsvDialog({user,subject,data,onClose,kind}:Props){
             <FileUp className="size-6" aria-hidden/>
             <span className="font-semibold">Choose a CSV or PDF</span>
             <span className="text-sm text-muted-foreground">CSV up to 5 MB or a searchable PDF up to 15 MB and 120 pages. Scans need OCR first.</span>
-            <input ref={chooser} type="file" className="mt-2 max-w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-primary file:px-3 file:py-2 file:font-medium file:text-primary-foreground"
-              accept=".csv,.pdf,text/csv,application/pdf" onChange={e=>void choose(e.target.files?.[0])}/>
+            <input type="file" className="mt-2 max-w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-primary file:px-3 file:py-2 file:font-medium file:text-primary-foreground"
+              accept=".csv,.pdf,text/csv,application/pdf" onChange={e=>{void choose(e.target.files?.[0]);e.target.value='';}}/>
           </label>
           <ImportHelp/>
         </>}
@@ -211,7 +210,7 @@ export function CsvDialog({user,subject,data,onClose,kind}:Props){
               if(new Blob([output]).size>5000000 || plan.total+plan.duplicates.size>10000) return setIssue('For a smaller download, select one section at a time.');
               downloadCSV('reviewed-study-data',output);
             }}><Download/>Download reviewed CSV</Button>
-            <p className="text-xs text-muted-foreground">The download includes selected rows, including duplicates. Formula-like cells get a leading apostrophe for spreadsheet safety. Saved study text stays as entered.</p>
+            <p className="text-xs text-muted-foreground">The download includes selected rows, including duplicates. Formula-like cells get a protective apostrophe. Keep the protection column to restore the original text on reimport.</p>
           </div>
         </>}
       </fieldset>

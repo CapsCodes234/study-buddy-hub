@@ -1,5 +1,13 @@
 # Persistent execution log
 
+## Final validation continuation · 21 December 2026 14:13 UTC
+
+Resumed from clean 7bbdcd6 on codex/v1-1-student-workspace. Fetched PR #6 and verified CI and Vercel green at that SHA. Main and production unchanged at b854cce. Both Postgres stacks and REST endpoints available. No reset. Scoped CLI confirmed all 17 migration pairs. No hosted mutation.
+
+The review found a CSV round-trip issue with spreadsheet prefixes and two dim custom markers in dark mode. Added explicit per-cell protection metadata for reversible exports, adjusted the palette and expanded tests. Both TypeScript projects passed on the updated clean installation. Lint passed with 16 warnings. Updated operations, architecture and import instructions.
+
+Check .qa/12gate-results.log, .qa/12qa.log and .qa/12pwa.log before repeating any tests. Run .qa/perf12.mjs against the local QA preview only to finish performance evidence and synthetic screenshots. Final integration requires the new candidate CI and preview, safe merge, main and production checks and the official release. The owner-only .qa/V11_HANDOVER.md and subsequent dated entries carry the final disposition.
+
 Always check the lowest remaining usage window. Above 20% continue with frequent checkpoints. At about 20% begin controlled shutdown and stop initiating major work. At 15% only finish checkpoints, safe targeted validation, commit and handover. Finish before 9%. At or below 9% stop all tools, commands and work immediately. If usage is unavailable, disclose it and checkpoint conservatively.
 
 21 December 2026 · codex/v1-1-student-workspace from b854cce. Baseline and reproduction complete. No migration, deployment or user data change. Stable v1.0.0 is recoverable. No interrupted validation. Next implement and test indexed CSV mapping and independent records, followed by local PDF analysis and import review.

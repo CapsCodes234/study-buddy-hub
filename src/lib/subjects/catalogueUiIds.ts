@@ -61,9 +61,9 @@ export function getFallbackColor(uiId: string): string {
     hash = uiId.charCodeAt(i) + ((hash << 5) - hash);
   }
 
-  const hue = [244, 279, 318, 350, 16, 145, 187, 207, 230][Math.abs(hash % 9)];
-  // Use moderate saturation and lightness for readability
-  return `hsl(${hue}, 65%, 39%)`;
+  const hue = [215, 279, 318, 350, 16, 145, 195, 207, 286][Math.abs(hash % 9)];
+  // Lower the green swatch's lightness to keep contrast on pale surfaces.
+  return `hsl(${hue}, 65%, ${hue===145?31:39}%)`;
 }
 
 /**
