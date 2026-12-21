@@ -19,3 +19,9 @@ The baseline browser walkthrough exercised public entry, login, zero subjects, i
 - IMP1 and IMP2 fixed. All original rows reconciled. Tested ambiguous columns, conflict acknowledgement, independent components, failure between sections, retry and owner isolation. The corrected PDF test uses the accessible textbox role for prefilled text.
 - APP1 fixed. Former global subject overrides are inactive. Unknown global appearance preferences fall back to system. Edge exercised historical Physics storage with dark system mode. Verify final accent contrast visually before sign-off.
 - PWA1 mitigated. A real v1.0 to v1.1 upgrade passed without cache clearing. A second worker transition preserved another tab's input. The original user's browser cause cannot be established retrospectively.
+
+## Candidate review · f33a34b
+
+Edge covered widths of 320, 375, 390, 768, 1024, 1440 and 1920 CSS pixels. The selected axe rules reported zero violations on landing, dashboard, syllabus, dark Settings and the import dialog. Reviewed rendered screenshots including the planner, paper entry, syllabus, dashboard and appearance. Keyboard activation followed the revision link to one focused outcome. The large import dialog had no horizontal overflow at 320 px. These samples provide no screen-reader or full conformance certification.
+
+Retuned custom subject colors after finding insufficient separation from dark surfaces. Across all 12 swatches, calculated indicator contrast was 3.39–6.49 on the tested light surface and 3.49–7.74 on the dark surface with the display adjustment. The accent is an indicator. Subject names remain text. Regression tests cover both palettes. Same-file reselection works after a file choice. Formula-like academic content in the advanced CSV now round trips through the explicitly marked protection scheme.

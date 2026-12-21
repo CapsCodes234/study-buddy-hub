@@ -4,13 +4,15 @@
 
 Study Buddy Hub helps students plan revision, from school subjects and A Levels to university modules and independent courses. Bring your own syllabus, record confidence as you study, and compare marks across practice papers. Students on other courses can create their own subjects.
 
-![A personal syllabus in a synthetic Literature workspace](docs/qa/syllabus.png)
+![Study dashboard with three example subjects and a prioritized revision list](docs/qa/dashboard-v1-1.png)
 
 ## What changes in v1.1
 
 The dashboard summarizes your work. Use **Subjects → All subjects** to select or manage a course. A global shortcut opens the only active course or asks you to choose. Open a course for its overview, syllabus, notes and papers. **Study progress** compares real ratings and scores across subjects. A stable accent identifies each subject while light, dark, device, contrast and motion preferences stay global.
 
 [Read the student import guide](docs/releases/v1.1/IMPORTING.md) for templates, CSV column mapping, searchable PDF review and an optional external conversion prompt. The app reads files locally and saves confirmed academic records to your account. Save before choosing **Update now**. Other tabs can wait until their work is saved.
+
+![Mathematics syllabus showing sample outcomes, confidence ratings and filters](docs/qa/syllabus-v1-1.png)
 
 ## A typical revision week
 

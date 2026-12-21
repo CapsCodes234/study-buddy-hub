@@ -6,6 +6,8 @@
 4. Review each section. Filter by **Needs attention** to correct incomplete rows. Uncheck **Include** to leave something out. Selecting the two sections independently lets you import only one.
 5. **Import rows** adds the selected new work. Check the syllabus and the Components panel under Papers. Keep your original until you have verified the saved results.
 
+![Reviewing four example Mathematics outcomes before saving them](../../qa/import-v1-1.png)
+
 ## CSV formats
 
 Save as UTF-8. Use commas, tabs, pipes or semicolons. Quote fields containing a separator or line break and double any embedded quote. Use up to 5 MB, 10,000 records plus a header, 100 columns and 350,000 cells. These limits bound browser memory. Split larger files by topic.
