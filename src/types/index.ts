@@ -4,6 +4,7 @@ export type Status = 'Red' | 'Amber' | 'Green' | null;
 
 export interface Subject {
   id: string;
+  sourceName?: string; // Name before disambiguating courses with the same title
   name: string;
   weight?: number; // Optional weight for weighted progress calculation
   color: string; // Accent color for the subject

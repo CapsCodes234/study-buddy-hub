@@ -2,13 +2,13 @@ import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { testAccounts, isLocal } from './accounts';
 
-const sizes = [320,375,390,768,1024,1440,1920];
+const sizes = [320,375,390,540,768,820,1024,1180,1366,1440,1920];
 async function widths(p: Page, screen: string) {
   for (const width of sizes) {
-    await p.setViewportSize({width,height:width < 600 ? 812 : 940});
+    await p.setViewportSize({width,height:width === 820 ? 1180 : width === 768 ? 1024 : width === 1024 ? 768 : width === 1180 ? 820 : width < 600 ? 812 : 940});
     const excess = await p.evaluate(() => Math.max(0, ...Array.from(document.querySelectorAll('main, header, [role=dialog]')).map(el => el.scrollWidth - el.clientWidth)));
     expect.soft(excess, screen + ' layout at ' + width).toBeLessThanOrEqual(1);
-    if (width === 375 || width === 1440) await p.screenshot({path:'.qa/' + screen + '-' + width + '.png',fullPage:true});
+    if (width === 375 || width === 820 || width === 1440) await p.screenshot({path:'.qa/' + screen + '-' + width + '.png',fullPage:true});
   }
 }
 async function checkAxe(p: Page, name: string) {
@@ -85,6 +85,8 @@ test('responsive layouts, custom subject lifecycle and keyboard navigation',asyn
     await p.reload();
     await expect(label('Display name')).toHaveValue('Reader');
     await expect(p.locator('html')).toHaveClass(/dark/);
+    await p.getByText('Categories, timing and quiet hours').click();
+    await p.getByLabel('Quiet hours',{exact:true}).check();
     await widths(p,'settings-dark');
     await checkAxe(p,'settings-dark');
     await button('Edit Test Literature').click();

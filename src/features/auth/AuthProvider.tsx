@@ -7,8 +7,6 @@ import { supabase } from '@/integrations/supabase/client';
 import type { Database } from '@/integrations/supabase/types';
 import { subjectQueryKeys } from '@/features/subjects/queryKeys';
 
-import { signOutDevice, watchDevice } from '@/features/notifications/push';
-
 export type Profile = Database['public']['Tables']['profiles']['Row'];
 export type SignUpResult = { requiresEmailConfirmation: boolean };
 
@@ -110,7 +108,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [client]);
 
   useEffect(() => {
-    if (!loading) return watchDevice(userId);
+    if (loading || !('caches' in window)) return;
+    let stopped = false;
+    let dispose: (() => void) | undefined;
+    async function start() {
+      if (!userId && !(await caches.has('sbh-device-v1'))) return;
+      const {watchDevice} = await import('@/features/notifications/push');
+      if (!stopped) dispose = watchDevice(userId);
+    }
+    void start().catch(() => {
+      if (!userId && !stopped) void caches.delete('sbh-device-v1').catch(() => undefined);
+    });
+    return () => { stopped = true; dispose?.(); };
   }, [loading, userId]);
 
   const updatePassword = useCallback(async (password: string) => {
@@ -140,7 +149,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signOut: async () => {
       explicit.current = true;
       try {
-        if (userId) await signOutDevice(userId).catch(() => undefined);
+        if (userId && 'caches' in window) {
+          await import('@/features/notifications/push').then(m => m.signOutDevice(userId))
+            .catch(() => caches.delete('sbh-device-v1').catch(() => undefined));
+        }
         await signOut();
       } finally { explicit.current = false; }
     },

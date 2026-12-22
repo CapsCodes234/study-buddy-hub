@@ -8,7 +8,7 @@ export type ReviewRow = Outcome | Assessment;
 
 export function destinationLabel(subject: Subject) {
   const info = courseInfo(subject.catalogueSlug, subject.catalogueCode);
-  return [subject.name, info ? 'Cambridge ' + courseLabel(info) : subject.qualificationLabel,
+  return [subject.sourceName ?? subject.name, info ? 'Cambridge ' + courseLabel(info) : subject.qualificationLabel,
     subject.catalogueCode ?? subject.customCode].filter(Boolean).join(' · ');
 }
 
@@ -16,7 +16,7 @@ export function sourceConflicts(source: Metadata, subject: Subject): string[] {
   const info = courseInfo(subject.catalogueSlug, subject.catalogueCode);
   const warnings: string[] = [];
   const code = subject.catalogueCode ?? subject.customCode;
-  if (source.subject && normalize(source.subject) !== normalize(subject.name)) warnings.push('Subject ' + source.subject);
+  if (source.subject && normalize(source.subject) !== normalize(subject.sourceName ?? subject.name)) warnings.push('Subject ' + source.subject);
   if (source.syllabusCode && code && normalize(source.syllabusCode) !== normalize(code))
     warnings.push('Syllabus code ' + source.syllabusCode);
   if (info && source.board && !/^(?:cambridge(?: international| assessment international education)?|caie|cie)$/i.test(source.board.trim()))
