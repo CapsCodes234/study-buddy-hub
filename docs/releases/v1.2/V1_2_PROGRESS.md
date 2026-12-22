@@ -1,5 +1,7 @@
 # v1.2 engineering log
 
+22 December, 01:37 UTC. Stage navigation, local import evidence and cross-session planner checks passed. Development branch through ef10422. QA only now at 20 migrations. The device and dispatch schema rehearsals ran first inside rolled-back transactions. The 129 pgTAP assertions passed across 10 files. Read-only linked checks found Vault and available pg_net and pg_cron. No remote functions, jobs or migrations were created. Next verify the Edge handler, browser opt-in, single worker and secure deployment with test devices. No device delivery claimed.
+
 22 December, 01:06 UTC. Catalogue source and QA seed committed as 3bb25b1. Shared picker integrated into onboarding and Settings with mixed selections, partial-save handling and concise source details. QA seed stable over two runs, 77 database assertions, two seed tests and ten subject tests passed. Fixed a missing ICT alias for 0983 during testing. Focused lint and type checks clean. Next add stage editing and scoped navigation, then imports. Browser and release checks pending. Hosted state unchanged.
 
 22 December 2026 UTC. Verified v1.1 baseline, isolated local services, linked history, active routes and ownership model. Reproduced the performance sample and confirmed synthetic cleanup. No changes to live data. Next reconcile official catalogue variants, sources and transitions. Verify stable identifiers, read-only catalogue access and repeated local seed. Keep progress recoverable in focused development commits. Release, notification and pilot acceptance remain open.

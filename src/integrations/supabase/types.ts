@@ -677,36 +677,69 @@ export type Database = {
         Row: {
           ai_job_updates: boolean
           created_at: string
+          daily_summary: boolean
+          deadline_reminders: boolean
           email_enabled: boolean
+          exam_reminders: boolean
+          last_push_test: string | null
+          lead_minutes: number
           migration_updates: boolean
+          overdue_digest: boolean
           push_enabled: boolean
           quiet_hours_end: string | null
           quiet_hours_start: string | null
+          registration_count: number
+          registration_start: string | null
+          reminder_timezone: string
+          study_reminders: boolean
           sync_conflicts: boolean
+          task_reminders: boolean
           updated_at: string
           user_id: string
         }
         Insert: {
           ai_job_updates?: boolean
           created_at?: string
+          daily_summary?: boolean
+          deadline_reminders?: boolean
           email_enabled?: boolean
+          exam_reminders?: boolean
+          last_push_test?: string | null
+          lead_minutes?: number
           migration_updates?: boolean
+          overdue_digest?: boolean
           push_enabled?: boolean
           quiet_hours_end?: string | null
           quiet_hours_start?: string | null
+          registration_count?: number
+          registration_start?: string | null
+          reminder_timezone?: string
+          study_reminders?: boolean
           sync_conflicts?: boolean
+          task_reminders?: boolean
           updated_at?: string
           user_id: string
         }
         Update: {
           ai_job_updates?: boolean
           created_at?: string
+          daily_summary?: boolean
+          deadline_reminders?: boolean
           email_enabled?: boolean
+          exam_reminders?: boolean
+          last_push_test?: string | null
+          lead_minutes?: number
           migration_updates?: boolean
+          overdue_digest?: boolean
           push_enabled?: boolean
           quiet_hours_end?: string | null
           quiet_hours_start?: string | null
+          registration_count?: number
+          registration_start?: string | null
+          reminder_timezone?: string
+          study_reminders?: boolean
           sync_conflicts?: boolean
+          task_reminders?: boolean
           updated_at?: string
           user_id?: string
         }
@@ -1486,6 +1519,16 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      claim_push_deliveries: {
+        Args: never
+        Returns: {
+          delivery_id: string
+          device: string
+          encrypted_token: string
+          lease: string
+          seconds_left: number
+        }[]
+      }
       create_user_subject: {
         Args: {
           p_catalogue_subject_id?: string
@@ -1516,6 +1559,21 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      finish_push_delivery: {
+        Args: { p_delivery: string; p_lease: string; p_result: string }
+        Returns: boolean
+      }
+      manage_push_device: {
+        Args: {
+          p_action: string
+          p_device?: string
+          p_hash?: string
+          p_label?: string
+          p_owner: string
+          p_token?: string
+        }
+        Returns: Json
       }
       mark_notification_read: {
         Args: { p_notification_id: string }
