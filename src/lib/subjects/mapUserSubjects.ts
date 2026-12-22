@@ -82,6 +82,8 @@ export function mapUserSubjectToSubject(joined: JoinedUserSubject): Subject {
     customSubjectId: userSubject.custom_subject_id || undefined,
     syllabusVersionId: userSubject.syllabus_version_id || undefined,
     catalogueCode: catalogueSubject?.code || undefined,
+    customCode: customSubject?.code || undefined,
+    qualificationLabel: customSubject?.qualification_label || undefined,
     catalogueSlug: catalogueSubject?.slug || undefined,
     source,
     sortOrder: userSubject.sort_order,

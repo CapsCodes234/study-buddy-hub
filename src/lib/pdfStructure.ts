@@ -60,14 +60,16 @@ function assessments(lines:Line[], page:number, draft:Draft) {
 }
 
 function addSourceDetails(cover:string,draft:Draft) {
-  const named=cover.replace(/\s+/g,' ').match(/Cambridge International (AS & A Level|A Level|IGCSE)\s+(.{1,80}?)\s+\d{4}\b/i);
+  const named=cover.replace(/\s+/g,' ').match(/Cambridge(?: International)? (AS\s*(?:&|and)\s*A Level|AS Level|A Level|IGCSE)(?:\s*™)?\s*(?:\(9[-–]1\))?\s+(.{1,80}?)\s+(\d{4}|M800\/M900)\b/i);
   if(named) {
     draft.metadata.board='Cambridge International';
     draft.metadata.subject=named[2];
     draft.metadata.qualification=named[1];
+    draft.metadata.syllabusCode=named[3];
   }
   for(const [field,pattern] of Object.entries({
     subject:/^(?:subject|course|module name)\s*:\s*(.+)$/im, board:/^(?:board|exam board)\s*:\s*(.+)$/im,
+    syllabusCode:/^(?:syllabus|subject|course) code\s*:\s*([A-Z0-9/-]+)/im,
     qualification:/^qualification\s*:\s*(.+)$/im,level:/^(?:level|stage)\s*:\s*(.+)$/im,
   })) {
     const value=cover.match(pattern)?.[1];
@@ -90,6 +92,8 @@ export function analyzePages(pages:SheetPage[]) {
   }
   let mainTopic='',subtopic='',level='',current:Outcome|undefined,expectList=false;
   let columns=0, empty=0;
+  let seenAS=false, proposedSecondYear=false, unclearLevel=false;
+  const stagePages=new Set<number>();
   const add=(value:string,page:number,code?:string)=>{
     if(draft.syllabus.length>=10000) throw Error('Split this document by chapter before extracting more than 10,000 outcomes.');
     current={mainTopic,subtopic,level,bulletText:value.trim(),outcomeNumber:code,page,row:draft.syllabus.length+1};
@@ -120,8 +124,21 @@ export function analyzePages(pages:SheetPage[]) {
       current=undefined;
       for(let i=0;i<lines.length;i++) {
         const {text,size,x,y}=lines[i], next=lines[i+1]?.text || '';
-        if (/^(?:AS|A2?|A) Level (?:topics|subject content)/i.test(text)) {
-          level=text.split(' ').slice(0,2).join(' '); current=undefined; continue;
+        const boundary=trimTitle(text).match(/^(?:\d+\s+)?(AS(?: Level)?|A2(?: Level)?|A Level|second[- ]year|year 2|shared|core|extended)(?:\s+(?:topics|(?:subject |syllabus )?content|curriculum|learning outcomes))?\s*:?\s*$/i);
+        if (boundary && (size>=13 || /content|topics|curriculum|outcomes|^(?:A2|AS)$/i.test(text))) {
+          const heading=boundary[1].toLowerCase();
+          if(heading==='a level') {
+            // Only paired subject-content sections suggest a distinct second year.
+            const paired=seenAS && /content|topics/i.test(text);
+            level=paired?'A2':'';
+            proposedSecondYear ||= paired;
+            unclearLevel ||= !paired;
+          } else if (heading.startsWith('as')) {
+            level='AS'; seenAS=true;
+          } else if (/^(a2|second|year 2)/.test(heading)) level='A2';
+          else level=heading[0].toUpperCase()+heading.slice(1);
+          stagePages.add(page);
+          mainTopic=''; subtopic=''; current=undefined; expectList=false; continue;
         }
         if(/^\d+(?:\.\d+)?\s*(?:marks?\b|%|hours?\b|minutes?\b)/i.test(text)) {current=undefined;continue;}
         if(contentHeader.test(text) || /^(?:notes and examples|assessment overview|assessment components|references|appendix|contents)$/i.test(text) || paper.test(text)) {
@@ -168,6 +185,9 @@ export function analyzePages(pages:SheetPage[]) {
     }
   }
   if(source.join('').trim().length<12) throw Error('This PDF has too little selectable text. Use a searchable PDF, run OCR on your device or use a CSV template.');
+  if(stagePages.size) draft.warnings.push('Review proposed stage boundaries on pages '+[...stagePages].slice(0,20).join(', ')+'.');
+  if(proposedSecondYear) draft.warnings.push('An A Level content section follows AS content. We proposed A2 for that section. Confirm or correct the stage before saving.');
+  if(unclearLevel || draft.syllabus.some(row=>!row.level)) draft.warnings.push('Some outcomes have no clear stage. Check Unclassified against the original pages.');
   if(empty) draft.warnings.push(empty+' pages had no readable text. Check for scans.');
   if(columns) draft.warnings.push('Check reading order on '+columns+' pages with columns. Examples beside objectives may be omitted.');
   if(restrict) draft.warnings.push('Used pages marked as subject content for outcomes. You can add missing material from any page.');

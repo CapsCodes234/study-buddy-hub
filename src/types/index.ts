@@ -13,6 +13,8 @@ export interface Subject {
   customSubjectId?: string;
   syllabusVersionId?: string | null;
   catalogueCode?: string | null;
+  customCode?: string | null;
+  qualificationLabel?: string | null;
   catalogueSlug?: string | null;
   source?: 'catalogue' | 'custom' | 'local';
   sortOrder?: number;
