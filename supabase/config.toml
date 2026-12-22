@@ -419,3 +419,10 @@ enabled = true
 # declarative_schema_path = "./database"
 # JSON string passed through to pg-delta SQL formatting.
 # format_options = "{\"keywordCase\":\"upper\",\"indent\":2,\"maxWidth\":80,\"commaStyle\":\"trailing\"}"
+
+# The handler verifies every user with Auth or checks a separate server-only
+# scheduler secret. The scheduler cannot use a user JWT.
+[functions.study-reminders]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/study-reminders/index.ts"
