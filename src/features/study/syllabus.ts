@@ -2,7 +2,7 @@ import { supabase } from '@/integrations/supabase/client';
 import type { ConfidenceState } from '@/types/reminders';
 import type { SyllabusRow } from '@/lib/csvImport';
 import {
-  confidenceValues, isDateKey, prepareTopics, StudyError,
+  confidenceValues, isDateKey, prepareTopics, stageOf, StudyError, withStage,
   type Deadline, type Node, type Topic,
 } from './model';
 
@@ -20,12 +20,13 @@ export async function addTopics(user: string, subject: string, nodes: Node[], en
   return prepared;
 }
 
-export function updateOutcome(topic: Topic, title: string) {
+export function updateOutcome(topic: Topic, title: string, level?: string) {
   const { node } = topic;
   if (!title.trim() || title.length > 2000) throw new StudyError('Enter an outcome of up to 2,000 characters.');
   return checked(supabase.rpc('update_custom_syllabus_node_if_version', {
     p_node_id: node.id, p_base_version: node.version, p_title: title.trim(),
-    p_parent_id: node.parent_id, p_node_code: node.node_code, p_description: node.description,
+    p_parent_id: node.parent_id, p_node_code: node.node_code, p_description:
+      level === undefined || level === (stageOf(node) ?? '') ? node.description : withStage(node.description, level),
     p_node_type: node.node_type, p_sort_order: node.sort_order,
   }));
 }

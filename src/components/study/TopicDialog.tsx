@@ -1,12 +1,13 @@
+import { suggestedStages } from '@/features/study/stages';
 import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { type Deadline, type SubjectWorkspace, type Topic, StudyError } from '@/features/study/model';
+import { stageOf, type Deadline, type SubjectWorkspace, type Topic, StudyError } from '@/features/study/model';
 import { addTopics, removeOutcome, saveNote, setDeadline, updateOutcome } from '@/features/study/syllabus';
 import { useSave } from '@/features/study/useStudy';
 import { StudyDialog } from './StudyDialog';
 
-export type TopicAction = {kind: 'new'; chapter?: string} | {kind: 'note' | 'edit'; topic: Topic}
+export type TopicAction = {kind: 'new'; chapter?: string; level?: string} | {kind: 'note' | 'edit'; topic: Topic}
   | {kind: 'deadline'; topic: Topic; current?: Deadline};
 
 export function TopicDialog({ user, subject, data, action, onClose }: SubjectWorkspace & {action: TopicAction; onClose: () => void}) {
@@ -15,6 +16,8 @@ export function TopicDialog({ user, subject, data, action, onClose }: SubjectWor
   const [chapter, setChapter] = useState(action.kind === 'new' ? action.chapter ?? '' : topic.mainTopic);
   const [sub, setSub] = useState('');
   const [title, setTitle] = useState(topic?.bulletText ?? '');
+  const [level, setLevel] = useState(action.kind === 'new' ? action.level ?? '' : stageOf(topic.node) ?? '');
+  const stages = suggestedStages(subject);
   const [text, setText] = useState(topic?.comment ?? '');
   const [date, setDate] = useState(action.kind === 'deadline' ? action.current?.due_at.slice(0,10) ?? '' : '');
   const common = { busy, error, onClose };
@@ -33,8 +36,8 @@ export function TopicDialog({ user, subject, data, action, onClose }: SubjectWor
     <div className="field"><label htmlFor="topic-notes">Your notes</label><Textarea id="topic-notes" rows={8} required maxLength={20000} value={text} onChange={e => setText(e.target.value)} /></div>
   </StudyDialog>;
   return <StudyDialog {...common} title={topic ? 'Edit outcome' : 'Add outcome'} description={topic ? chapter : subject.name}
-    onSave={() => save(['nodes'], () => topic ? updateOutcome(topic, title) :
-      addTopics(user, subject.userSubjectId, data.nodes, [{ mainTopic: chapter, subtopic: sub, bulletText: title }], 'manual'))}
+    onSave={() => save(['nodes'], () => topic ? updateOutcome(topic, title, level) :
+      addTopics(user, subject.userSubjectId, data.nodes, [{ mainTopic: chapter, subtopic: sub, bulletText: title, level }], 'manual'))}
     submitLabel={topic ? 'Save changes' : 'Add outcome'} removeLabel="Delete outcome"
     removeMessage="This also removes this outcome’s confidence rating and note."
     onRemove={topic && (() => save(['nodes', 'progress', 'notes'], () => removeOutcome(topic)))}>
@@ -44,6 +47,11 @@ export function TopicDialog({ user, subject, data, action, onClose }: SubjectWor
         .map(n => <option key={n.id} value={n.title} />)}</datalist>
       <label className="field">Subtopic (optional)<Input maxLength={250} value={sub} onChange={e => setSub(e.target.value)} /></label>
     </>}
+    <label className="field">Stage or module (optional)
+      <Input list="outcome-stages" placeholder="Unclassified" maxLength={100} value={level}
+        onChange={e => setLevel(e.target.value)} />
+    </label>
+    <datalist id="outcome-stages">{stages.map(s => <option key={s} value={s} />)}</datalist>
     <label className="field">Learning outcome<Textarea required maxLength={2000} rows={3} value={title} onChange={e => setTitle(e.target.value)} /></label>
   </StudyDialog>;
 }

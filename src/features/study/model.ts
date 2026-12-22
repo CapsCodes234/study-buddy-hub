@@ -86,7 +86,13 @@ export function topicsFor(data: StudyData, subjects: ActiveSubject[]): Topic[] {
 export const normalize = (s: string) => s.trim().normalize('NFC').replace(/\s+/g, ' ').toLowerCase();
 
 export function stageOf(node: Node) {
-  return node.description?.startsWith('Stage: ') ? node.description.slice(7) : undefined;
+  return node.description?.startsWith('Stage: ') ? node.description.slice(7).split('\n')[0] : undefined;
+}
+
+export function withStage(description: string | null, level: string) {
+  if (level.length > 100 || /[\r\n]/.test(level)) throw new StudyError('Use a stage name of up to 100 characters on one line.');
+  const extra = description?.replace(/^Stage: [^\n]*(?:\n|$)/, '') ?? '';
+  return [level.trim() ? 'Stage: ' + level.trim() : '', extra].filter(Boolean).join('\n') || null;
 }
 
 export function topicKey(row: SyllabusRow) {
@@ -109,7 +115,7 @@ export function prepareTopics(
   // Manual and legacy callers retain their original space/case-insensitive matching.
   const key = (type: string, parent: string | null, title: string, code?: string | null, level?: string) =>
     JSON.stringify([type, parent, reviewed ? title.trim().normalize('NFC') : normalize(title),
-      reviewed ? code?.trim() || '' : '', reviewed ? level || '' : '']);
+      reviewed ? code?.trim() || '' : '', reviewed || source === 'manual' ? level || '' : '']);
   for (const node of existing) {
     if (node.user_id !== userId || node.user_subject_id !== subjectId || node.deleted_at) continue;
     lookup.set(key(node.node_type, node.parent_id, node.title, node.node_code, stageOf(node)), node.id);
@@ -125,7 +131,7 @@ export function prepareTopics(
       id, user_id: userId, user_subject_id: subjectId, parent_id: parent, node_type: type,
       title: title.trim(), node_code: code?.trim() || null, sort_order: order++,
       client_operation_id: id, source_type: source,
-      description: reviewed && level?.trim() ? 'Stage: ' + level.trim() : null,
+      description: (reviewed || source === 'manual') && level ? withStage(null, level) : null,
     });
     if (type === 'learning_outcome') outcomes.push(id);
     return id;
