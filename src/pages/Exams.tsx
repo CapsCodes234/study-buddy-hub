@@ -120,6 +120,7 @@ export default function Exams(props: Workspace) {
     <div className="action-row">
       <h1 className="page-title">Planner</h1>
       <div className="flex flex-wrap gap-2">
+        <Button variant="ghost" asChild><Link to="/settings#reminders">Reminders</Link></Button>
         <Button variant="outline" onClick={() => setEdit('new')}><CalendarPlus />Add event</Button>
         <Button onClick={() => setEdit('task')}><Plus />Add task</Button>
       </div>

@@ -7,6 +7,8 @@ import { supabase } from '@/integrations/supabase/client';
 import type { Database } from '@/integrations/supabase/types';
 import { subjectQueryKeys } from '@/features/subjects/queryKeys';
 
+import { signOutDevice, watchDevice } from '@/features/notifications/push';
+
 export type Profile = Database['public']['Tables']['profiles']['Row'];
 export type SignUpResult = { requiresEmailConfirmation: boolean };
 
@@ -97,6 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         client.removeQueries({ queryKey: subjectQueryKeys.user(before) });
         client.removeQueries({ queryKey: ['profile', before] });
         client.removeQueries({ queryKey: ['study', before] });
+        client.removeQueries({ queryKey: ['reminders', before] });
       }
       if (event === 'PASSWORD_RECOVERY') setRecovering(true);
       else if (!next || before !== after) setRecovering(false);
@@ -105,6 +108,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     return () => subscription.unsubscribe();
   }, [client]);
+
+  useEffect(() => {
+    if (!loading) return watchDevice(userId);
+  }, [loading, userId]);
 
   const updatePassword = useCallback(async (password: string) => {
     if (!userId || userId !== currentId.current) throw new Error('Sign in again.');
@@ -132,7 +139,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signIn, signUp, explicitSignOut, requestReset, updatePassword,
     signOut: async () => {
       explicit.current = true;
-      try { await signOut(); } finally { explicit.current = false; }
+      try {
+        if (userId) await signOutDevice(userId).catch(() => undefined);
+        await signOut();
+      } finally { explicit.current = false; }
     },
     refreshProfile: async () => userId ? (await refetch()).data ?? null : null,
     updateName: (name) => updateProfile({ display_name: name.trim() || null }),

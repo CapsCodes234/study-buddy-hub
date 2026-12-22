@@ -31,6 +31,7 @@ export default defineConfig(() => ({
       },
       workbox: {
         cleanupOutdatedCaches: true,
+        importScripts: ['/reminders-sw.js'],
         globIgnores: ['**/pdf*.js', '**/pdf*.mjs', '**/csv.worker*.js'],
         navigateFallback: "/index.html",
       }
