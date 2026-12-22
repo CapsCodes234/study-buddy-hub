@@ -1,7 +1,7 @@
 import { byChapter, filterStage, outcomeWindow, stageName, stagesIn, unclassified } from '@/features/study/stages';
 import { StageFilter } from '@/components/study/StageFilter';
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { CalendarDays, ChevronDown, FileUp, NotebookPen, Pencil, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -43,6 +43,8 @@ function Outcome({ row, focus, edit }: {row: Topic; focus: boolean; edit: (actio
       <Button variant="ghost" size="sm" onClick={() => edit({kind: 'note', topic: row})}>
         <NotebookPen />{row.note ? 'Edit note' : 'Add note'}
       </Button>
+      <Button variant="ghost" size="sm" asChild><Link to={'/exams?new=task&outcome='+row.id}>
+        <CalendarDays />Plan revision</Link></Button>
       {busy && <span role="status" className="text-sm">Saving…</span>}
     </div>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -194,7 +196,7 @@ export default function SubjectSyllabus(props: SubjectWorkspace) {
             </h3>
             {open && <div className="flex flex-wrap gap-1">
               <Button size="sm" variant="outline" onClick={() => setAction({kind: 'deadline', topic: first, current})}>
-                <CalendarDays />{current ? 'Due ' + displayDate(current.due_at) : 'Set deadline'}</Button>
+                <CalendarDays />{current?.status==='completed'?'Completed':current ? 'Due ' + displayDate(current.due_at) : 'Set deadline'}</Button>
               <Button variant="ghost" size="icon" aria-label={'Add outcome to ' + first.mainTopic}
                 onClick={() => setAction({kind: 'new', chapter: first.mainTopic, level: defaultLevel})}><Plus /></Button>
             </div>}

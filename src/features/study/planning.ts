@@ -1,12 +1,13 @@
 import { supabase } from '@/integrations/supabase/client';
 import { checked } from './syllabus';
-import { isDateKey, StudyError, type CalendarEvent, type Reflection } from './model';
+import { dayDistance, isDateKey, StudyError, type CalendarEvent, type Reflection } from './model';
 
-export const eventTypes = { exam: 'Exam', mock: 'Mock exam', study: 'Study session', other: 'Reminder' } as const;
+export const eventTypes = { task: 'Task', assignment: 'Assignment', exam: 'Exam', mock: 'Mock exam', study: 'Study session', other: 'Reminder' } as const;
 export type EventKind = keyof typeof eventTypes;
 export type PlanInput = {
   subject: string; kind: EventKind; title: string; date: string; notes: string;
-  time?: string; duration?: number;
+  time?: string; duration?: number; outcome?: string;
+  priority?: number; remind?: boolean; lead?: number;
 };
 
 export function eventDate(row: CalendarEvent) {
@@ -16,8 +17,35 @@ export function eventDate(row: CalendarEvent) {
 }
 
 export function eventKind(row: CalendarEvent): EventKind {
+  if (row.source_entity_type === 'task' || row.source_entity_type === 'assignment') return row.source_entity_type;
   if (row.event_type === 'exam') return row.source_entity_type === 'mock' ? 'mock' : 'exam';
   return row.event_type === 'study' ? 'study' : 'other';
+}
+
+export const priorityLabels = ['Low', 'Normal', 'High'];
+export const views = {
+  agenda: 'Upcoming', today: 'Today', week: 'Next 7 days', overdue: 'Overdue', done: 'Completed', history: 'Past dates',
+};
+export type PlannerView = keyof typeof views;
+
+export function canComplete(row: CalendarEvent) {
+  return row.source_entity_type !== 'paper_plan' && ['task', 'assignment', 'study'].includes(eventKind(row));
+}
+
+export function inView(row: CalendarEvent, today: string, view: PlannerView) {
+  if (view === 'done') return !!row.completed_at;
+  if (row.completed_at) return false;
+  const diff = dayDistance(eventDate(row), today);
+  if (view === 'overdue') return diff < 0 && canComplete(row);
+  if (view === 'history') return diff < 0;
+  if (view === 'today') return diff === 0;
+  if (view === 'week') return diff >= 0 && diff < 7;
+  return diff >= 0;
+}
+
+export function completeEvent(row: CalendarEvent, done: boolean) {
+  if (!canComplete(row)) throw new StudyError('Open the original activity to update it.');
+  return checked(supabase.rpc('set_planner_completion', { p_id: row.id, p_version: row.version, p_done: done }));
 }
 
 export function eventTimes(input: PlanInput) {
@@ -27,7 +55,7 @@ export function eventTimes(input: PlanInput) {
   };
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time)) throw new StudyError('Choose a valid local time.');
   const start = new Date(input.date + 'T' + input.time);
-  if (start.getHours() !== Number(input.time.slice(0, 2))) throw new StudyError('This time doesn’t exist on that date. Choose a different time.');
+  if (start.toTimeString().slice(0, 5) !== input.time || start.getDate() !== Number(input.date.slice(-2))) throw new StudyError('This time doesn’t exist on that date. Choose a different time.');
   if (input.duration !== undefined && (!Number.isInteger(input.duration) || input.duration < 1 || input.duration > 1440)) {
     throw new StudyError('Enter a duration from 1 to 1,440 minutes.');
   }
@@ -41,13 +69,22 @@ export async function saveEvent(user: string, input: PlanInput, operationId: str
   if (!title || title.length > 180 || input.notes.length > 4000) throw new StudyError('Check the title and notes.');
   if (input.kind === 'study' && (!input.time || !input.duration)) throw new StudyError('Choose a time and duration for the study session.');
   const times = eventTimes(input);
-  if (current) return checked(supabase.rpc('update_calendar_event_if_version', {
-    p_event_id: current.id, p_base_version: current.version, p_title: title, p_description: input.notes,
-    p_start_at: times.start_at, p_end_at: times.end_at, p_is_all_day: times.is_all_day, p_timezone: times.timezone,
+  const priority = input.priority ?? 1;
+  const lead = input.lead ?? null;
+  if (![0,1,2].includes(priority) || (lead !== null && (!Number.isInteger(lead) || lead < 0 || lead > 10080)))
+    throw new StudyError('Check the priority and reminder time.');
+  const outcome = input.subject ? input.outcome || null : null;
+  if (current) return checked(supabase.rpc('save_planner_event', {
+    p_id: current.id, p_version: current.version, p_title: title, p_notes: input.notes,
+    p_start: times.start_at, p_end: times.end_at, p_all_day: times.is_all_day, p_timezone: times.timezone,
+    p_priority: priority, p_reminder: input.remind ?? true, p_minutes: lead, p_subject: input.subject || null,
+    p_outcome: outcome,
   }));
   return checked(supabase.from('calendar_events').insert({
+    priority, reminder_enabled: input.remind ?? true, reminder_minutes: lead, custom_syllabus_node_id: outcome,
     user_id: user, user_subject_id: input.subject || null, title, description: input.notes,
-    event_type: input.kind === 'mock' ? 'exam' : input.kind, source_entity_type: input.kind,
+    event_type: input.kind === 'mock' ? 'exam' : input.kind === 'task' ? 'other' : input.kind === 'assignment' ? 'deadline' : input.kind,
+    source_entity_type: input.kind,
     client_operation_id: operationId, ...times,
   }));
 }

@@ -60,7 +60,7 @@ export function saveNote(topic: Topic, content: string) {
   }));
 }
 
-export function setDeadline(topic: Topic, date: string, current?: Deadline) {
+export function setDeadline(topic: Topic, date: string, current?: Deadline, reminder = true, done = false) {
   if (!date && current) return checked(supabase.rpc('soft_delete_chapter_deadline', {
     p_deadline_id: current.id, p_base_version: current.version,
   }));
@@ -68,10 +68,10 @@ export function setDeadline(topic: Topic, date: string, current?: Deadline) {
   const due = date + 'T12:00:00Z';
   if (current) return checked(supabase.rpc('update_chapter_deadline_if_version', {
     p_deadline_id: current.id, p_base_version: current.version, p_title_override: topic.mainTopic,
-    p_due_at: due, p_status: 'planned', p_reminder_enabled: true,
+    p_due_at: due, p_status: done ? 'completed' : 'planned', p_reminder_enabled: reminder,
   }));
   return checked(supabase.from('chapter_deadlines').insert({
     user_id: topic.node.user_id, user_subject_id: topic.node.user_subject_id, custom_syllabus_node_id: topic.chapterId,
-    title_override: topic.mainTopic, due_at: due, reminder_enabled: true, client_operation_id: crypto.randomUUID(),
+    title_override: topic.mainTopic, due_at: due, reminder_enabled: reminder, client_operation_id: crypto.randomUUID(),
   }));
 }

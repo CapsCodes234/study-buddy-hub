@@ -52,7 +52,7 @@ function WorkspacePage(props: Workspace) {
 }
 
 export default function Index() {
-  const { pathname, hash } = useLocation();
+  const { pathname, hash, search } = useLocation();
   const previousPath = useRef(pathname);
   const { user, profile, profileLoading, profileError, completeOnboarding, refreshProfile, signOut } = useAuth();
   const { subjects, data: selections, isPending, isError, refetch } = useResolvedSubjects();
@@ -82,9 +82,9 @@ export default function Index() {
   }, [pathname, title]);
   useEffect(() => {
     if (pending) return;
-    if (previousPath.current !== pathname && !hash) document.getElementById('workspace')?.focus({ preventScroll: true });
+    if (previousPath.current !== pathname && !hash && !new URLSearchParams(search).has('highlight')) document.getElementById('workspace')?.focus({ preventScroll: true });
     previousPath.current = pathname;
-  }, [pathname, pending, hash]);
+  }, [pathname, pending, hash, search]);
 
   if (pending) return <AuthLoadingScreen />;
   function retry() {

@@ -20,11 +20,17 @@ export function TopicDialog({ user, subject, data, action, onClose }: SubjectWor
   const stages = suggestedStages(subject);
   const [text, setText] = useState(topic?.comment ?? '');
   const [date, setDate] = useState(action.kind === 'deadline' ? action.current?.due_at.slice(0,10) ?? '' : '');
+  const [reminder,setReminder] = useState(action.kind === 'deadline' && (action.current?.reminder_enabled ?? true));
+  const [completed,setCompleted] = useState(action.kind === 'deadline' && action.current?.status === 'completed');
   const common = { busy, error, onClose };
   if (action.kind === 'deadline') return <StudyDialog {...common} title="Chapter deadline" description={chapter}
-    onSave={() => save(['deadlines'], () => setDeadline(topic, date, action.current))}
+    onSave={() => save(['deadlines'], () => setDeadline(topic, date, action.current, reminder, completed))}
     onRemove={action.current && (() => save(['deadlines'], () => setDeadline(topic, '', action.current)))} removeLabel="Remove deadline">
     <label className="field">Due date<Input type="date" required value={date} onChange={e => setDate(e.target.value)} /></label>
+    {action.current && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={completed}
+      onChange={e=>setCompleted(e.target.checked)} />Chapter completed</label>}
+    <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={reminder}
+      disabled={completed} onChange={e=>setReminder(e.target.checked)} />Use my deadline reminder settings</label>
     <p className="text-sm text-muted-foreground">This appears in your planner and dashboard. Reminders are in the app only.</p>
   </StudyDialog>;
   if (action.kind === 'note') return <StudyDialog {...common} title="Topic note" description={topic.bulletText}

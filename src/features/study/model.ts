@@ -217,7 +217,7 @@ export function summarize(topics: Topic[], attempts: Attempt[]) {
 }
 
 export function studyPriorities(topics: Topic[], deadlines: Deadline[]) {
-  const due = new Map(deadlines.map(d => [d.custom_syllabus_node_id, d.due_at]));
+  const due = new Map(deadlines.filter(d => !d.status || d.status === 'planned').map(d => [d.custom_syllabus_node_id, d.due_at]));
   const rank = (topic: Topic) => topic.status === 'Red' ? 0 : topic.status === 'Amber' ? 1 : 2;
   return topics.filter(t => t.status !== 'Green').sort((a, b) =>
     rank(a) - rank(b) || (due.get(a.chapterId) ?? '9999').localeCompare(due.get(b.chapterId) ?? '9999') ||
