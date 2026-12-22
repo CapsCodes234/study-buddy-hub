@@ -1,5 +1,5 @@
 import { chromium, expect, test, type Page } from '@playwright/test';
-import { api, testAccounts } from './accounts';
+import { api, isLocal, testAccounts } from './accounts';
 
 const bindingKey = '/__sbh-reminder-binding';
 const button = (page: Page, name: string) => page.getByRole('button',{name,exact:true});
@@ -153,6 +153,11 @@ test('scheduled private reminder to background and closed Study Buddy tabs',asyn
     await second.newPage();
     await b.close();
     expect(second.pages().some(p=>p.url().startsWith(baseURL!))).toBe(false);
+    const session = await first.newCDPSession(a);
+    const {windowId} = await session.send('Browser.getWindowForTarget');
+    await session.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'minimized'}});
+    await session.send('Page.setWebLifecycleState',{state:'frozen'});
+    expect((await session.send('Browser.getWindowBounds',{windowId})).bounds.windowState).toBe('minimized');
     const visibility=await a.evaluate(()=>document.visibilityState);
     console.log('First tab visibility',visibility,'Second app tabs closed');
     const due = new Date(Date.now()+8000).toISOString();
@@ -177,7 +182,10 @@ test('scheduled private reminder to background and closed Study Buddy tabs',asyn
       ['Study Buddy Hub','You have a study reminder. Open your planner.','study-buddy-reminder'],
     ]));
     expect(second.pages().some(p=>p.url().startsWith(baseURL!))).toBe(false);
-    console.log('Real scheduled reminders registered on both workers. First tab',await a.evaluate(()=>document.visibilityState),'second closed.');
+    expect((await session.send('Browser.getWindowBounds',{windowId})).bounds.windowState).toBe('minimized');
+    console.log('Real scheduled reminders on both workers. First window minimized, page visibility',visibility,'second closed.');
+    await session.send('Page.setWebLifecycleState',{state:'active'});
+    await session.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'normal'}});
     await a.bringToFront();
     await a.reload();
     await a.getByRole('button',{name:'Disconnect Second browser'}).click();
@@ -191,4 +199,55 @@ test('scheduled private reminder to background and closed Study Buddy tabs',asyn
     await Promise.allSettled([first.close(),second.close()]);
     await qa.cleanup();
   }
+});
+
+test('permission states, failed preference write and retry in QA', async ({page})=>{
+  test.skip(!isLocal || !process.env.SBH_TEST_ORIGIN?.endsWith(':4173'), 'Uses only the isolated built QA target.');
+  const qa=testAccounts();
+  try {
+    await page.addInitScript(()=>{
+      const mode=localStorage.getItem('qa:notification-mode') || 'default';
+      if (mode==='unsupported') {
+        Reflect.deleteProperty(window,'PushManager');
+        return;
+      }
+      let permission=mode;
+      Object.defineProperty(Notification,'permission',{configurable:true,get:()=>permission});
+      Object.defineProperty(Notification,'requestPermission',{configurable:true,value:async()=>{
+        permission='denied';
+        localStorage.setItem('qa:notification-mode',permission);
+        localStorage.setItem('qa:prompt-count',String(1+Number(localStorage.getItem('qa:prompt-count'))));
+        return permission;
+      }});
+    });
+    await setup(page,await qa.create());
+    await expect(connect(page)).toBeEnabled();
+    expect(await page.evaluate(()=>localStorage.getItem('qa:prompt-count'))).toBeNull();
+    await connect(page).click();
+    await expect(page.getByText(/Notifications are blocked/)).toBeVisible();
+    await expect(connect(page)).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText(/Notifications are blocked/)).toBeVisible();
+    expect(await page.evaluate(()=>localStorage.getItem('qa:prompt-count'))).toBe('1');
+    await page.evaluate(()=>localStorage.setItem('qa:notification-mode','unsupported'));
+    await page.reload();
+    await expect(page.getByText(/cannot receive background reminders/)).toBeVisible();
+    await expect(connect(page)).toHaveCount(0);
+    const path=api+'/rest/v1/notification_preferences*';
+    let failed=0;
+    await page.route(path,async route=>{
+      if(route.request().method()!=='PATCH') return route.continue();
+      failed++;
+      await route.fulfill({status:503,json:{message:'synthetic retry'}});
+    });
+    await toggle(page).click();
+    await expect(page.locator('#reminders [role=alert]')).toContainText(/Couldn’t save/);
+    expect(failed).toBe(1);
+    await expect(toggle(page)).not.toBeChecked();
+    await page.unroute(path);
+    await toggle(page).check();
+    await expect(page.getByText('Reminder preferences saved.')).toBeVisible();
+    await page.reload();
+    await expect(toggle(page)).toBeChecked();
+  } finally { await qa.cleanup(); }
 });
