@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(8);
+select plan(12);
 
 insert into auth.users (
   id, email, aud, role, raw_app_meta_data, raw_user_meta_data, created_at, updated_at
@@ -54,8 +54,16 @@ set local role authenticated;
 
 select is((select count(*)::integer from public.exam_boards), 1,
           'authenticated user can read the active exam board');
-select is((select count(*)::integer from public.catalogue_subjects), 3,
-          'authenticated user can read three seeded catalogue subjects');
+select is((select count(*)::integer from public.qualifications), 2, 'Both CAIE qualifications are visible');
+select is((select count(*)::integer from public.catalogue_subjects where code in ('0580','0980')), 2,
+  'Distinct grading variants preserve leading zeros');
+select is((select count(*)::integer from public.catalogue_subjects where code in ('9686','0450','0986')), 0,
+  'Retired entries are excluded from new selection');
+select is((select count(*)::integer from public.catalogue_subjects
+  where (code, slug) in (('9709','mathematics'),('9702','physics'),('9626','information-technology'))), 3,
+  'Original subjects retain route slugs');
+select is((select count(*)::integer from public.catalogue_subjects), 158,
+          'authenticated user can read all selectable catalogue subjects');
 select is((select count(*)::integer from public.syllabuses), 3,
           'authenticated user can read three seeded syllabuses');
 select is((select count(*)::integer from public.syllabus_versions), 3,
