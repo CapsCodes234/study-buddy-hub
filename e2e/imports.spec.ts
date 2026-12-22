@@ -98,6 +98,10 @@ test('global actions, independent CSV sections and local PDF review persist for 
     await button('Import rows').click();
     await expect(dialog).toHaveCount(0);
     await p.reload();
+    const topics=p.getByLabel('Jump to topic');
+    await expect(topics).toContainText('Chapter 2 Functions (1)');
+    await topics.selectOption({label:'2. Chapter 2 Functions (1)'});
+    await expect(button('Graphs 1')).toHaveAttribute('aria-expanded','false');
     await expect(p.getByText('=2×π and prove the inverse',{exact:true})).toBeVisible();
     await expect(p.getByText('Compare functions',{exact:true})).toHaveCount(0);
     await button('Import CSV or PDF').click();

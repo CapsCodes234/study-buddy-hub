@@ -11,6 +11,8 @@ const button = (p:Page,name:string) => p.getByRole('button',{name,exact:true});
 const widthCheck = async (p: Page) => expect(await p.evaluate(() =>
   document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 
+test.use({hasTouch:true});
+
 test('tablet subject discovery, mixed stages, linked tasks and a second browser session',async ({page:p,browser,baseURL})=>{
   const qa=testAccounts();
   const second=await browser.newContext({baseURL, viewport:{width:375,height:812}});
@@ -20,7 +22,8 @@ test('tablet subject discovery, mixed stages, linked tasks and a second browser 
     const account=await qa.create();
     await p.setViewportSize({width:820,height:1180});
     await login(p,account);
-    await button(p,'Get Started').click();
+    expect(await p.evaluate(()=>navigator.maxTouchPoints)).toBeGreaterThan(0);
+    await button(p,'Get Started').tap();
     const query=p.getByLabel('Search subjects',{exact:true});
     await query.waitFor();
     await p.getByLabel('Exam board',{exact:true}).selectOption('CAIE');
@@ -38,7 +41,7 @@ test('tablet subject discovery, mixed stages, linked tasks and a second browser 
     await p.getByRole('checkbox',{name:/0580/}).check();
     await expect(p.getByText(/3 \/ 7 selected/)).toBeVisible();
     await widthCheck(p);
-    await button(p,'Confirm Selection').click();
+    await button(p,'Confirm Selection').tap();
     await p.getByRole('link',{name:'Open syllabus'}).first().waitFor();
     await p.goto('/caie-igcse-0580/syllabus');
     await expect(p.getByText(/IGCSE A\*–G · 0580/)).toBeVisible();
@@ -47,7 +50,7 @@ test('tablet subject discovery, mixed stages, linked tasks and a second browser 
       .toEqual(['Core','Extended','Shared']);
     await button(p,'Cancel').click();
     await p.goto('/math/syllabus');
-    await button(p,'Import CSV or PDF').click();
+    await button(p,'Import CSV or PDF').tap();
     const input=p.locator('input[type=file]');
     const rows=['Topic,Subtopic,Outcome,Stage,Syllabus Code,Qualification'];
     for(let i=0;i<180;i++) rows.push('Unit '+Math.floor(i/60)+',Practice,Exercise '+i+','+
@@ -63,21 +66,23 @@ test('tablet subject discovery, mixed stages, linked tasks and a second browser 
     await expect(p.getByText('180 matching outcomes across 3 topics')).toBeVisible();
     await p.getByLabel('Jump to topic').selectOption({index:3});
     await expect(p.getByText('Exercise 120',{exact:true})).toBeVisible();
-    await button(p,'Next outcomes').click();
+    await p.setViewportSize({width:1180,height:820});
+    await widthCheck(p);
+    await button(p,'Next outcomes').tap();
     await expect(p.getByText('Exercise 179',{exact:true})).toBeVisible();
     await p.goBack();
     await expect(p.getByText('Exercise 120',{exact:true})).toBeVisible();
     await p.getByLabel('Academic stage').selectOption('A2');
     await p.getByLabel('Search syllabus').fill('Exercise 119');
     await expect(p.getByText('Exercise 119',{exact:true})).toBeVisible();
-    await p.getByRole('link',{name:'Plan revision'}).click();
+    await p.getByRole('link',{name:'Plan revision'}).tap();
     await p.getByLabel('Task title',{exact:true}).fill('Revision checkpoint');
     await p.getByRole('combobox',{name:'Priority',exact:true}).selectOption('2');
     await p.getByRole('combobox',{name:'Reminder',exact:true}).selectOption('15');
-    await button(p,'Save task').click();
+    await button(p,'Save task').tap();
     await expect(p.getByText('Revision checkpoint',{exact:true})).toBeVisible();
     await p.reload();
-    await p.getByRole('checkbox',{name:'Complete Revision checkpoint'}).click();
+    await p.getByRole('checkbox',{name:'Complete Revision checkpoint'}).tap();
     await expect(p.getByText(/Task completed/)).toBeVisible();
     const mobile=await second.newPage();
     await login(mobile,account);

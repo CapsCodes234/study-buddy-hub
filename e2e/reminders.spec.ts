@@ -4,6 +4,13 @@ import { api, isLocal, testAccounts } from './accounts';
 const bindingKey = '/__sbh-reminder-binding';
 const button = (page: Page, name: string) => page.getByRole('button',{name,exact:true});
 const connect = (page: Page) => button(page,'Connect this device');
+// Fresh profiles can still be precaching the app when the settings page opens.
+// These delivery checks need an active worker before a real user gesture.
+async function connectReadyDevice(page: Page) {
+  await page.waitForFunction(async () =>
+    !!(await navigator.serviceWorker.getRegistration('/'))?.active, undefined, {timeout:60000});
+  await connect(page).click();
+}
 const toggle = (page: Page) => page.getByRole('switch',{name:'Reminders on all connected devices'});
 
 async function setup(page: Page, user: {email:string;password:string}) {
@@ -78,7 +85,7 @@ test('native browser subscription, private Web Push, device controls and account
     await toggle(page).check();
     await expect(toggle(page)).toBeEnabled();
     await page.getByLabel('Device name').fill('QA Edge');
-    await connect(page).click();
+    await connectReadyDevice(page);
     const send = button(page, 'Send test');
     await send.or(page.locator('#reminders [role=alert]')).waitFor({timeout:60000});
     console.log('registration',await deviceStatus(page));
@@ -96,6 +103,25 @@ test('native browser subscription, private Web Push, device controls and account
     await expect.poll(()=>alerts(page)).toEqual([]);
     await toggle(page).check();
     await expect(send).toBeEnabled();
+    // Simulate subscription loss without changing the student's permission.
+    // Exercise the real browser renewal path and the authenticated registration.
+    if (isLocal) {
+      const lost = await page.evaluate(async () =>
+        (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.unsubscribe());
+      expect(lost).toBe(true);
+      const renewed = page.waitForResponse(r => r.url() === api+'/functions/v1/study-reminders' &&
+        r.request().method()==='POST' && r.request().postDataJSON()?.action==='register');
+      await page.reload();
+      expect((await renewed).ok()).toBe(true);
+      await expect.poll(()=>page.evaluate(async key=>{
+        const local = await (await caches.match(key))?.json();
+        const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+        if (!sub || !local?.enabled) return false;
+        const hash = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(sub.endpoint));
+        return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')===local.fingerprint;
+      },bindingKey)).toBe(true);
+      console.log('Lost subscription renewed with a matching local binding');
+    }
     await signOut(page);
     const client = qa.client();
     const result = await client.auth.signInWithPassword({email:account.email,password:account.password});
@@ -131,7 +157,7 @@ test('scheduled private reminder to background and closed Study Buddy tabs',asyn
     await toggle(a).check();
     await expect(toggle(a)).toBeEnabled();
     await a.getByLabel('Device name').fill('First browser');
-    await connect(a).click();
+    await connectReadyDevice(a);
     await expect(button(a,'Send test')).toBeEnabled({timeout:60000});
     const b = await second.newPage();
     await b.goto('/login');
@@ -142,7 +168,7 @@ test('scheduled private reminder to background and closed Study Buddy tabs',asyn
     await b.goto('/settings#reminders');
     await expect(toggle(b)).toBeChecked();
     await b.getByLabel('Device name').fill('Second browser');
-    await connect(b).click();
+    await connectReadyDevice(b);
     await expect(button(b,'Send test')).toBeEnabled({timeout:60000});
     await expect(b.getByRole('button',{name:/^Disconnect /})).toHaveCount(2);
     const client=qa.client();
