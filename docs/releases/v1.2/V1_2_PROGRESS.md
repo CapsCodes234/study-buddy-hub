@@ -1,3 +1,5 @@
 # v1.2 engineering log
 
+22 December, 01:06 UTC. Catalogue source and QA seed committed as 3bb25b1. Shared picker integrated into onboarding and Settings with mixed selections, partial-save handling and concise source details. QA seed stable over two runs, 77 database assertions, two seed tests and ten subject tests passed. Fixed a missing ICT alias for 0983 during testing. Focused lint and type checks clean. Next add stage editing and scoped navigation, then imports. Browser and release checks pending. Hosted state unchanged.
+
 22 December 2026 UTC. Verified v1.1 baseline, isolated local services, linked history, active routes and ownership model. Reproduced the performance sample and confirmed synthetic cleanup. No changes to live data. Next reconcile official catalogue variants, sources and transitions. Verify stable identifiers, read-only catalogue access and repeated local seed. Keep progress recoverable in focused development commits. Release, notification and pilot acceptance remain open.

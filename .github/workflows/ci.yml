@@ -31,6 +31,11 @@ jobs:
       - name: Audit runtime dependencies
         run: npm audit --omit=dev --audit-level=high
 
+      - name: Check Cambridge catalogue and generated SQL
+        run: |
+          node scripts/cambridge.mjs --check
+          node --test scripts/cambridge.test.mjs
+
       - name: Lint
         run: npm run lint
 

@@ -16,13 +16,10 @@ import { catalogueSlugToUiId } from '@/lib/subjects/catalogueUiIds';
 import type { Bullet, PastPaper } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Loader2, Search } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { CataloguePicker } from './CataloguePicker';
 import { CustomSubjectForm, type CustomSubjectFormValues } from './CustomSubjectForm';
 
 interface SubjectSelectionGateProps {
@@ -45,7 +42,6 @@ export function SubjectSelectionGate({
   const { addCatalogueSubject, addCustomSubject } = useSubjectMutations();
   const queryClient = useQueryClient();
 
-  const [searchQuery, setSearchQuery] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [activeTab, setActiveTab] = useState<'catalogue' | 'custom'>('catalogue');
   const [selectedCatalogueIds, setSelectedCatalogueIds] = useState<Set<string>>(new Set());
@@ -77,34 +73,6 @@ export function SubjectSelectionGate({
       setSelectedCatalogueIds(initialSet);
     }
   }, [catalogueSubjects, preSelectedLocalIds]);
-
-  // Filter catalogue subjects by search
-  const filteredCatalogueSubjects = useMemo(() => {
-    return (
-      catalogueSubjects?.filter(
-        (subject) =>
-          subject.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          subject.code?.toLowerCase().includes(searchQuery.toLowerCase())
-      ) || []
-    );
-  }, [catalogueSubjects, searchQuery]);
-
-  const handleToggleCatalogueSubject = (catalogueSubjectId: string) => {
-    hasUserInteractedRef.current = true;
-    if (!selectedCatalogueIds.has(catalogueSubjectId) && selectedCatalogueIds.size >= 7) {
-      toast.error('You can select up to 7 subjects');
-      return;
-    }
-    setSelectedCatalogueIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(catalogueSubjectId)) {
-        next.delete(catalogueSubjectId);
-      } else {
-        next.add(catalogueSubjectId);
-      }
-      return next;
-    });
-  };
 
   const handleConfirmSelection = async () => {
     if (selectedCatalogueIds.size === 0) {
@@ -223,69 +191,11 @@ export function SubjectSelectionGate({
 
             <TabsContent value="catalogue" className="mt-4">
               <div className="space-y-4">
-                {/* Search */}
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    aria-label="Search subjects" placeholder="Search by name or code"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="pl-10"
-                  />
-                </div>
-
-                {/* Subject List */}
-                <ScrollArea className="h-[230px] rounded-md border">
-                  <div className="space-y-2 p-4">
-                    {filteredCatalogueSubjects.length === 0 ? (
-                      <p className="py-8 text-center text-sm text-muted-foreground">
-                        {searchQuery
-                          ? 'No subjects found matching your search.'
-                          : 'No catalogue subjects available.'}
-                      </p>
-                    ) : (
-                      filteredCatalogueSubjects.map((subject) => (
-                        <div
-                          key={subject.id}
-                          className="flex items-center space-x-3 rounded-lg p-3 transition-colors hover:bg-muted/50"
-                        >
-                          <Checkbox
-                            id={subject.id}
-                            disabled={isSubmitting} checked={selectedCatalogueIds.has(subject.id)}
-                            onCheckedChange={() => handleToggleCatalogueSubject(subject.id)}
-                          />
-                          <div className="flex-1">
-                            <Label
-                              htmlFor={subject.id}
-                              className="cursor-pointer font-medium"
-                            >
-                              {subject.name}
-                            </Label>
-                            {subject.code && (
-                              <p className="text-xs text-muted-foreground">
-                                {subject.code}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </ScrollArea>
-
-                {/* Selection Count */}
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-muted-foreground">
-                    {selectedCatalogueIds.size} / 7 selected
-                  </span>
-                  {selectedCatalogueIds.size > 7 && (
-                    <span className="text-destructive">
-                      Maximum 7 subjects allowed
-                    </span>
-                  )}
-                </div>
-
-                {/* Confirm Button */}
+                <CataloguePicker rows={catalogueSubjects ?? []} selected={selectedCatalogueIds}
+                  disabled={isSubmitting} limit={7} onChange={selection => {
+                    hasUserInteractedRef.current = true;
+                    setSelectedCatalogueIds(selection);
+                  }} />
                 <Button
                   onClick={handleConfirmSelection}
                   disabled={

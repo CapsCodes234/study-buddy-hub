@@ -15,7 +15,6 @@ import type { Row } from '@/features/study/model';
 import { studyError } from '@/features/study/model';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   Dialog,
   DialogContent,
@@ -24,10 +23,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Search, Plus, Archive, ArchiveRestore, Loader2 } from 'lucide-react';
+import { Plus, Archive, ArchiveRestore, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { createInitialCatalogueSelections } from '@/features/subjects/initialSubjectSelection';
+import { courseInfo, courseLabel } from '@/features/subjects/catalogue';
+import { useQueryClient } from '@tanstack/react-query';
+import { CataloguePicker } from './CataloguePicker';
 import { CustomSubjectForm, type CustomSubjectFormValues } from './CustomSubjectForm';
 
 export function SubjectManageSection() {
@@ -43,8 +45,9 @@ export function SubjectManageSection() {
     refetch: refetchCatalogue,
   } = useCatalogueSubjects();
 
+  const queryClient = useQueryClient();
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [showAddDialog, setShowAddDialog] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
   const [isAdding, setIsAdding] = useState(false);
   const [activeTab, setActiveTab] = useState<'catalogue' | 'custom'>('catalogue');
 
@@ -73,15 +76,6 @@ export function SubjectManageSection() {
     return catalogueSubjects.filter((subject) => !activeCatalogueIds.has(subject.id));
   }, [catalogueSubjects, activeCatalogueIds]);
 
-  // Filter by search
-  const filteredCatalogueSubjects = useMemo(() => {
-    return availableCatalogueSubjects.filter(
-      (subject) =>
-        subject.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        subject.code?.toLowerCase().includes(searchQuery.toLowerCase())
-    );
-  }, [availableCatalogueSubjects, searchQuery]);
-
   // Calculate remaining slots
   const activeCount = userSubjects?.length || 0;
   const remainingSlots = 7 - activeCount;
@@ -109,23 +103,24 @@ export function SubjectManageSection() {
     }
   };
 
-  const handleAddCatalogueSubject = async (catalogueSubjectId: string) => {
-    if (!canAddMore) {
-      toast.error('Maximum 7 subjects allowed');
-      return;
-    }
-
+  const addSelection = async () => {
+    const ids = availableCatalogueSubjects.filter(row => selected.has(row.id)).map(row => row.id);
+    if (isAdding || !ids.length || ids.length > remainingSlots) return;
     setIsAdding(true);
     try {
-      await addCatalogueSubject.mutateAsync({
-        catalogueSubjectId,
-        sortOrder: nextSortOrder,
-      });
-      toast.success('Subject added successfully');
-      setShowAddDialog(false);
-      setSearchQuery('');
-    } catch (error) {
-      toast.error(studyError(error));
+      const result = await createInitialCatalogueSelections(ids, (catalogueSubjectId, offset) =>
+        addCatalogueSubject.mutateAsync({ catalogueSubjectId, sortOrder: nextSortOrder + offset, batch: true }));
+      if (result.successfulIds.length) {
+        setSelected(new Set(ids.slice(result.successfulIds.length)));
+        await queryClient.invalidateQueries({ queryKey: ['subjects', 'user'] });
+      }
+      if (result.failedId) {
+        toast.error((result.successfulIds.length ? result.successfulIds.length + ' saved. ' : '') +
+          'The remaining subjects are still selected. ' + studyError(result.error));
+      } else {
+        toast.success(ids.length === 1 ? 'Subject added successfully' : 'Subjects added successfully');
+        setShowAddDialog(false);
+      }
     } finally {
       setIsAdding(false);
     }
@@ -190,14 +185,21 @@ export function SubjectManageSection() {
                 {activeCount} / 7 selected. Archive a subject to hide it and keep its records.
               </CardDescription>
             </div>
-            <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
+            <Dialog open={showAddDialog} onOpenChange={open => {
+              if (isAdding) return;
+              if (open) {
+                setSelected(new Set());
+                setActiveTab('catalogue');
+              }
+              setShowAddDialog(open);
+            }}>
               <DialogTrigger asChild>
                 <Button disabled={!canAddMore}>
                   <Plus className="mr-2 h-4 w-4" />
                   Add Subject
                 </Button>
               </DialogTrigger>
-              <DialogContent className="max-w-md">
+              <DialogContent className="max-h-[92dvh] max-w-2xl overflow-y-auto">
                 <DialogHeader>
                   <DialogTitle>Add Subject</DialogTitle>
                   <DialogDescription>
@@ -218,57 +220,21 @@ export function SubjectManageSection() {
                   </TabsList>
 
                   <TabsContent value="catalogue" className="mt-4 space-y-4">
-                    <div className="relative">
-                      <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                      <Input
-                        aria-label="Find a catalogue subject" placeholder="Search subjects"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        className="pl-10"
-                      />
-                    </div>
-                    <ScrollArea className="h-[280px] rounded-md border">
-                      <div className="space-y-1 p-2">
-                        {isLoadingCatalogue ? (
-                          <div className="flex items-center justify-center py-8">
-                            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-                          </div>
-                        ) : isCatalogueError ? (
-                          <div className="space-y-3 py-8 text-center text-sm text-muted-foreground">
-                            <p>Unable to load the subject catalogue.</p>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => void refetchCatalogue()}
-                            >
-                              Retry
-                            </Button>
-                          </div>
-                        ) : filteredCatalogueSubjects.length === 0 ? (
-                          <p className="py-8 text-center text-sm text-muted-foreground">
-                            {searchQuery ? 'No subjects found' : 'No available catalogue subjects'}
-                          </p>
-                        ) : (
-                          filteredCatalogueSubjects.map((subject) => (
-                            <button
-                              key={subject.id}
-                              onClick={() => handleAddCatalogueSubject(subject.id)}
-                              disabled={isAdding}
-                              className="flex w-full items-center justify-between rounded-lg p-3 text-left transition-colors hover:bg-muted disabled:opacity-50"
-                            >
-                              <div>
-                                <p className="font-medium">{subject.name}</p>
-                                {subject.code && (
-                                  <p className="text-xs text-muted-foreground">{subject.code}</p>
-                                )}
-                              </div>
-                              <Plus className="h-4 w-4" />
-                            </button>
-                          ))
-                        )}
+                    {isLoadingCatalogue ? (
+                      <p role="status">Loading subjects…</p>
+                    ) : isCatalogueError ? (
+                      <div className="space-y-2 text-sm">
+                        <p>Unable to load the subject catalogue.</p>
+                        <Button type="button" variant="outline" onClick={() => void refetchCatalogue()}>Retry</Button>
                       </div>
-                    </ScrollArea>
+                    ) : (
+                      <>
+                        <CataloguePicker rows={availableCatalogueSubjects} selected={selected} onChange={setSelected}
+                          disabled={isAdding} limit={remainingSlots} searchLabel="Find a catalogue subject" />
+                        <Button type="button" className="w-full" disabled={isAdding || !selected.size || selected.size > remainingSlots}
+                          onClick={addSelection}>{isAdding ? 'Adding…' : 'Add selected subjects'}</Button>
+                      </>
+                    )}
                   </TabsContent>
 
                   <TabsContent value="custom" className="mt-4">
@@ -302,7 +268,7 @@ export function SubjectManageSection() {
                         <p className="font-medium">{displayName}</p>
                         {joined.catalogueSubject?.code && (
                           <p className="text-xs text-muted-foreground">
-                            {joined.catalogueSubject.code}
+                            {courseLabel(courseInfo(joined.catalogueSubject.slug, joined.catalogueSubject.code))} · {joined.catalogueSubject.code}
                           </p>
                         )}
                         {isCustom && (
