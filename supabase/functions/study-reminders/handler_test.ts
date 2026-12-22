@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { strict as assert } from 'node:assert';
 import { generateVAPIDKeys } from 'npm:web-push@4.0.0';
 import { createHandler, validSubscription } from './handler.ts';
@@ -14,6 +15,10 @@ const config = {
   encryption: btoa('x'.repeat(32)),
   ...keys,
 };
+function signature(at = Math.floor(Date.now() / 1000)) {
+  const mac = createHmac('sha256', config.secret).update('sbh-dispatch-v1:' + at).digest('hex');
+  return 'v1:' + at + ':' + mac;
+}
 const subscription = {
   endpoint: 'https://fcm.googleapis.com/fcm/send/fake-test-device',
   keys: { p256dh: generateVAPIDKeys().publicKey, auth: 'x'.repeat(22) },
@@ -56,6 +61,9 @@ Deno.test('blocks unsigned calls and forged scheduler or browser origins without
     (await handle(request({}, { 'x-sbh-dispatch': config.secret, origin: 'https://example.org' }))).status,
     403,
   );
+  for (const value of [config.secret, signature(1700000000), signature(2100000000)]) {
+    assert.equal((await handle(request({}, { 'x-sbh-dispatch': value }))).status, 401);
+  }
   assert.equal(calls, 0);
 });
 
@@ -112,7 +120,7 @@ Deno.test('owner comes from verified session, only encrypted token is stored, pr
   assert.deepEqual(await (await test()).json(), { result: 'accepted' });
   assert(authenticated && encrypted);
   status = 429;
-  const tick = () => handle(request({}, { 'x-sbh-dispatch': config.secret }));
+  const tick = () => handle(request({}, { 'x-sbh-dispatch': signature() }));
   assert.deepEqual(await (await tick()).json(), { attempted: 1, accepted: 0 });
   assert.equal(acked, 'retry');
   status = 410;

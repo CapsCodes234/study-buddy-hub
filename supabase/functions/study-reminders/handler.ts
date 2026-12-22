@@ -1,5 +1,5 @@
 import { generateRequestDetails } from 'npm:web-push@4.0.0';
-import { timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
 type Subscription = { endpoint: string; keys: { p256dh: string; auth: string } };
 type Delivery = {
@@ -67,10 +67,13 @@ async function open(key: CryptoKey, token: string): Promise<Subscription> {
   return subscription;
 }
 
-function authorized(value: string | null, expected: string) {
-  if (!value || !expected || expected.length < 40 || value.length !== expected.length) return false;
-  const a = utf8.encode(value), b = utf8.encode(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
+// pg_net queues only a short-lived signature. The shared secret remains in Vault and Edge secrets.
+function authorized(value: string | null, secret: string) {
+  if (!value || !secret || secret.length < 40) return false;
+  const match = /^v1:(\d{10}):([0-9a-f]{64})$/.exec(value);
+  if (!match || Math.abs(Date.now() / 1000 - Number(match[1])) > 45) return false;
+  const expected = createHmac('sha256', secret).update('sbh-dispatch-v1:' + match[1]).digest('hex');
+  return timingSafeEqual(utf8.encode(match[2]), utf8.encode(expected));
 }
 
 async function readBody(request: Request) {

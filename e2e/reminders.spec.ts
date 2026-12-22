@@ -111,3 +111,84 @@ test('native browser subscription, private Web Push, device controls and account
     await qa.cleanup();
   }
 });
+
+// The scheduler must be active on the verified target. No manual tick or simulated event.
+test('scheduled private reminder to background and closed Study Buddy tabs',async ({baseURL})=>{
+  test.skip(process.env.SBH_SCHEDULED_PUSH !== '1','Requires a running scheduler and native OS delivery.');
+  const qa = testAccounts();
+  const launch = () => chromium.launchPersistentContext('',{
+    baseURL,channel:process.env.SBH_BROWSER,headless:true,ignoreDefaultArgs:['--disable-background-networking'],
+    args:['--disable-sync'],viewport:{width:768,height:1024},
+  });
+  const first = await launch();
+  const second = await launch();
+  try {
+    const account=await qa.create();
+    await first.grantPermissions(['notifications'],{origin:baseURL});
+    await second.grantPermissions(['notifications'],{origin:baseURL});
+    const a = await first.newPage();
+    await setup(a, account);
+    await toggle(a).check();
+    await expect(toggle(a)).toBeEnabled();
+    await a.getByLabel('Device name').fill('First browser');
+    await connect(a).click();
+    await expect(button(a,'Send test')).toBeEnabled({timeout:60000});
+    const b = await second.newPage();
+    await b.goto('/login');
+    await b.locator('#email').fill(account.email);
+    await b.locator('#password').fill(account.password);
+    await b.locator('button[type=submit]').click();
+    await b.getByRole('link',{name:'Open syllabus'}).waitFor();
+    await b.goto('/settings#reminders');
+    await expect(toggle(b)).toBeChecked();
+    await b.getByLabel('Device name').fill('Second browser');
+    await connect(b).click();
+    await expect(button(b,'Send test')).toBeEnabled({timeout:60000});
+    await expect(b.getByRole('button',{name:/^Disconnect /})).toHaveCount(2);
+    const client=qa.client();
+    const auth=await client.auth.signInWithPassword({email:account.email,password:account.password});
+    expect(!!auth.error).toBe(false);
+    const neutral=await first.newPage();
+    await neutral.bringToFront();
+    await second.newPage();
+    await b.close();
+    expect(second.pages().some(p=>p.url().startsWith(baseURL!))).toBe(false);
+    const visibility=await a.evaluate(()=>document.visibilityState);
+    console.log('First tab visibility',visibility,'Second app tabs closed');
+    const due = new Date(Date.now()+8000).toISOString();
+    const insert=await client.from('calendar_events').insert({
+      user_id:account.id, title:'Private task text must never appear', event_type:'other',source_entity_type:'task',
+      is_all_day:false, timezone:'UTC', reminder_enabled:true, reminder_minutes:0, priority:1,
+      start_at:due,client_operation_id:crypto.randomUUID(),
+    });
+    expect(insert.error?.code).toBeUndefined();
+    console.log('Waiting for scheduled task at',due);
+    await expect.poll(async ()=>{
+      const results=await Promise.all([first,second].map(async context=>{
+        const worker = context.serviceWorkers().find(w=>w.url().includes('/sw.js'));
+        if (!worker) return [];
+        return worker.evaluate(async ()=>{
+          const reg = (globalThis as unknown as {registration:ServiceWorkerRegistration}).registration;
+          return (await reg.getNotifications()).map(n=>[n.title,n.body,n.tag]);
+        }).catch(()=>[]);
+      }));
+      return results;
+    },{timeout:125000,intervals:[2000,4000,5000]}).toEqual(Array.from({length:2},()=>[
+      ['Study Buddy Hub','You have a study reminder. Open your planner.','study-buddy-reminder'],
+    ]));
+    expect(second.pages().some(p=>p.url().startsWith(baseURL!))).toBe(false);
+    console.log('Real scheduled reminders registered on both workers. First tab',await a.evaluate(()=>document.visibilityState),'second closed.');
+    await a.bringToFront();
+    await a.reload();
+    await a.getByRole('button',{name:'Disconnect Second browser'}).click();
+    await expect(a.getByRole('button',{name:/^Disconnect /})).toHaveCount(1);
+    const reopened=await second.newPage();
+    await reopened.goto('/settings');
+    await expect(connect(reopened)).toBeVisible();
+    await expect.poll(()=>alerts(reopened)).toEqual([]);
+    await signOut(a);
+  } finally {
+    await Promise.allSettled([first.close(),second.close()]);
+    await qa.cleanup();
+  }
+});
