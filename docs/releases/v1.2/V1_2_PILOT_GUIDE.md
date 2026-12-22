@@ -4,6 +4,8 @@ Pick one subject and one small goal. You can set up the rest later.
 
 ## Start with your course
 
+The built-in list covers Cambridge International AS & A Level, including AS-only and A Level-only courses, plus Cambridge IGCSE A*–G and 9–1. Some older courses are retained for existing records. For Cambridge O Level, Pearson Edexcel and other boards, choose a custom subject and check your own syllabus. Confirm upcoming or restricted exam routes with your centre.
+
 1. Create your own account with an email you can check. Follow the confirmation link if prompted. Sign in, choose your display name and select **Get Started**.
 2. Choose the exam board and qualification. Search by name, code or category. Check the display name, syllabus code and grading scale with your teacher. Select the subjects you want and confirm.
 3. If you can’t find a course, use **Custom subject**. You can add more in **Settings**. Restore an archived subject there to get its records back.
