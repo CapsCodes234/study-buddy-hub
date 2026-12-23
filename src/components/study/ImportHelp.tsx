@@ -32,7 +32,7 @@ export function ImportHelp(){
     <details className="rounded-lg border px-3 py-2">
       <summary className="cursor-pointer py-1 font-medium">Column guide and troubleshooting</summary>
       <div className="space-y-3 py-2 leading-relaxed">
-        <p>For each learning outcome, repeat its main topic and optional subtopic. A topic can be a chapter, unit or university module. Repeat the level if it varies.</p>
+        <p>For each learning outcome, repeat its main topic and optional subtopic. A topic can be a chapter, unit or university module. Repeat the optional Level on each applicable outcome. Leave uncertain stages blank. Keep syllabus codes as text so leading zeros survive.</p>
         <p>For each assessment, give its name and maximum marks. Add a paper code, whole minutes and a percentage if known. Components are independent of outcomes, even on the same row.</p>
         <p>Use UTF-8 with commas, semicolons, tabs or pipes. Quote values containing separators or line breaks. Double quotes inside quoted text. Check your column assignments if you see missing data.</p>
         <p>Up to 5 MB, 10,000 records, 100 columns and 350,000 cells. Split by chapter if needed. Remove empty spreadsheet columns. For scanned PDFs, run OCR locally or use a template.</p>

@@ -176,13 +176,18 @@ export type Database = {
       calendar_events: {
         Row: {
           client_operation_id: string | null
+          completed_at: string | null
           created_at: string
+          custom_syllabus_node_id: string | null
           deleted_at: string | null
           description: string | null
           end_at: string | null
           event_type: string
           id: string
           is_all_day: boolean
+          priority: number
+          reminder_enabled: boolean
+          reminder_minutes: number | null
           source_entity_id: string | null
           source_entity_type: string | null
           start_at: string
@@ -195,13 +200,18 @@ export type Database = {
         }
         Insert: {
           client_operation_id?: string | null
+          completed_at?: string | null
           created_at?: string
+          custom_syllabus_node_id?: string | null
           deleted_at?: string | null
           description?: string | null
           end_at?: string | null
           event_type: string
           id?: string
           is_all_day?: boolean
+          priority?: number
+          reminder_enabled?: boolean
+          reminder_minutes?: number | null
           source_entity_id?: string | null
           source_entity_type?: string | null
           start_at: string
@@ -214,13 +224,18 @@ export type Database = {
         }
         Update: {
           client_operation_id?: string | null
+          completed_at?: string | null
           created_at?: string
+          custom_syllabus_node_id?: string | null
           deleted_at?: string | null
           description?: string | null
           end_at?: string | null
           event_type?: string
           id?: string
           is_all_day?: boolean
+          priority?: number
+          reminder_enabled?: boolean
+          reminder_minutes?: number | null
           source_entity_id?: string | null
           source_entity_type?: string | null
           start_at?: string
@@ -238,6 +253,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "user_subjects"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "planner_outcome_owner_fk"
+            columns: ["custom_syllabus_node_id", "user_subject_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "custom_syllabus_nodes"
+            referencedColumns: ["id", "user_subject_id", "user_id"]
           },
         ]
       }
@@ -655,36 +677,69 @@ export type Database = {
         Row: {
           ai_job_updates: boolean
           created_at: string
+          daily_summary: boolean
+          deadline_reminders: boolean
           email_enabled: boolean
+          exam_reminders: boolean
+          last_push_test: string | null
+          lead_minutes: number
           migration_updates: boolean
+          overdue_digest: boolean
           push_enabled: boolean
           quiet_hours_end: string | null
           quiet_hours_start: string | null
+          registration_count: number
+          registration_start: string | null
+          reminder_timezone: string
+          study_reminders: boolean
           sync_conflicts: boolean
+          task_reminders: boolean
           updated_at: string
           user_id: string
         }
         Insert: {
           ai_job_updates?: boolean
           created_at?: string
+          daily_summary?: boolean
+          deadline_reminders?: boolean
           email_enabled?: boolean
+          exam_reminders?: boolean
+          last_push_test?: string | null
+          lead_minutes?: number
           migration_updates?: boolean
+          overdue_digest?: boolean
           push_enabled?: boolean
           quiet_hours_end?: string | null
           quiet_hours_start?: string | null
+          registration_count?: number
+          registration_start?: string | null
+          reminder_timezone?: string
+          study_reminders?: boolean
           sync_conflicts?: boolean
+          task_reminders?: boolean
           updated_at?: string
           user_id: string
         }
         Update: {
           ai_job_updates?: boolean
           created_at?: string
+          daily_summary?: boolean
+          deadline_reminders?: boolean
           email_enabled?: boolean
+          exam_reminders?: boolean
+          last_push_test?: string | null
+          lead_minutes?: number
           migration_updates?: boolean
+          overdue_digest?: boolean
           push_enabled?: boolean
           quiet_hours_end?: string | null
           quiet_hours_start?: string | null
+          registration_count?: number
+          registration_start?: string | null
+          reminder_timezone?: string
+          study_reminders?: boolean
           sync_conflicts?: boolean
+          task_reminders?: boolean
           updated_at?: string
           user_id?: string
         }
@@ -1464,6 +1519,16 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      claim_push_deliveries: {
+        Args: never
+        Returns: {
+          delivery_id: string
+          device: string
+          encrypted_token: string
+          lease: string
+          seconds_left: number
+        }[]
+      }
       create_user_subject: {
         Args: {
           p_catalogue_subject_id?: string
@@ -1494,6 +1559,21 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      finish_push_delivery: {
+        Args: { p_delivery: string; p_lease: string; p_result: string }
+        Returns: boolean
+      }
+      manage_push_device: {
+        Args: {
+          p_action: string
+          p_device?: string
+          p_hash?: string
+          p_label?: string
+          p_owner: string
+          p_token?: string
+        }
+        Returns: Json
       }
       mark_notification_read: {
         Args: { p_notification_id: string }
@@ -1551,6 +1631,86 @@ export type Database = {
         }
       }
       revoke_push_device: { Args: { p_device_id: string }; Returns: boolean }
+      save_planner_event: {
+        Args: {
+          p_all_day: boolean
+          p_end: string
+          p_id: string
+          p_minutes: number
+          p_notes: string
+          p_outcome: string
+          p_priority: number
+          p_reminder: boolean
+          p_start: string
+          p_subject: string
+          p_timezone: string
+          p_title: string
+          p_version: number
+        }
+        Returns: {
+          client_operation_id: string | null
+          completed_at: string | null
+          created_at: string
+          custom_syllabus_node_id: string | null
+          deleted_at: string | null
+          description: string | null
+          end_at: string | null
+          event_type: string
+          id: string
+          is_all_day: boolean
+          priority: number
+          reminder_enabled: boolean
+          reminder_minutes: number | null
+          source_entity_id: string | null
+          source_entity_type: string | null
+          start_at: string
+          timezone: string | null
+          title: string
+          updated_at: string
+          user_id: string
+          user_subject_id: string | null
+          version: number
+        }
+        SetofOptions: {
+          from: "*"
+          to: "calendar_events"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      set_planner_completion: {
+        Args: { p_done: boolean; p_id: string; p_version: number }
+        Returns: {
+          client_operation_id: string | null
+          completed_at: string | null
+          created_at: string
+          custom_syllabus_node_id: string | null
+          deleted_at: string | null
+          description: string | null
+          end_at: string | null
+          event_type: string
+          id: string
+          is_all_day: boolean
+          priority: number
+          reminder_enabled: boolean
+          reminder_minutes: number | null
+          source_entity_id: string | null
+          source_entity_type: string | null
+          start_at: string
+          timezone: string | null
+          title: string
+          updated_at: string
+          user_id: string
+          user_subject_id: string | null
+          version: number
+        }
+        SetofOptions: {
+          from: "*"
+          to: "calendar_events"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       set_syllabus_note: {
         Args: {
           p_base_version?: number
@@ -1642,13 +1802,18 @@ export type Database = {
         Args: { p_base_version: number; p_event_id: string }
         Returns: {
           client_operation_id: string | null
+          completed_at: string | null
           created_at: string
+          custom_syllabus_node_id: string | null
           deleted_at: string | null
           description: string | null
           end_at: string | null
           event_type: string
           id: string
           is_all_day: boolean
+          priority: number
+          reminder_enabled: boolean
+          reminder_minutes: number | null
           source_entity_id: string | null
           source_entity_type: string | null
           start_at: string
@@ -1902,13 +2067,18 @@ export type Database = {
         }
         Returns: {
           client_operation_id: string | null
+          completed_at: string | null
           created_at: string
+          custom_syllabus_node_id: string | null
           deleted_at: string | null
           description: string | null
           end_at: string | null
           event_type: string
           id: string
           is_all_day: boolean
+          priority: number
+          reminder_enabled: boolean
+          reminder_minutes: number | null
           source_entity_id: string | null
           source_entity_type: string | null
           start_at: string

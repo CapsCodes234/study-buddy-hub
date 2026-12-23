@@ -107,11 +107,11 @@ export function AppRoutes() {
 }
 
 function ScrollToTop() {
-  const { pathname } = useLocation();
-
+  const { pathname, search, hash } = useLocation();
+  const hasTarget = !!hash || new URLSearchParams(search).has('highlight');
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: "auto" });
-  }, [pathname]);
+    if (!hasTarget) window.scrollTo({ top: 0, behavior: "auto" });
+  }, [pathname, hasTarget]);
 
   return null;
 }

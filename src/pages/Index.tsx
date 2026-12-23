@@ -1,3 +1,4 @@
+import { courseInfo, courseLabel } from '@/features/subjects/catalogue';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { RefreshCw, WifiOff } from 'lucide-react';
@@ -43,7 +44,7 @@ function WorkspacePage(props: Workspace) {
     <div>
       <Link to="/subjects" className="text-sm text-muted-foreground hover:underline">All subjects</Link>
       <h1 className="page-title my-2 flex items-center gap-3"><span className="h-7 w-1.5 shrink-0 rounded dark:brightness-150" style={{ background: subject.color }} />{subject.name}</h1>
-      {subject.catalogueCode && <p className="text-sm text-muted-foreground">Cambridge International AS &amp; A Level · {subject.catalogueCode}</p>}
+      {subject.catalogueCode && <p className="text-sm text-muted-foreground">{courseLabel(courseInfo(subject.catalogueSlug, subject.catalogueCode))} · {subject.catalogueCode}</p>}
       <SubjectTabs className="mt-4" subjectId={subject.id} />
     </div>
     <Page key={subject.userSubjectId} {...props} subject={subject} />
@@ -51,7 +52,7 @@ function WorkspacePage(props: Workspace) {
 }
 
 export default function Index() {
-  const { pathname, hash } = useLocation();
+  const { pathname, hash, search } = useLocation();
   const previousPath = useRef(pathname);
   const { user, profile, profileLoading, profileError, completeOnboarding, refreshProfile, signOut } = useAuth();
   const { subjects, data: selections, isPending, isError, refetch } = useResolvedSubjects();
@@ -81,9 +82,9 @@ export default function Index() {
   }, [pathname, title]);
   useEffect(() => {
     if (pending) return;
-    if (previousPath.current !== pathname && !hash) document.getElementById('workspace')?.focus({ preventScroll: true });
+    if (previousPath.current !== pathname && !hash && !new URLSearchParams(search).has('highlight')) document.getElementById('workspace')?.focus({ preventScroll: true });
     previousPath.current = pathname;
-  }, [pathname, pending, hash]);
+  }, [pathname, pending, hash, search]);
 
   if (pending) return <AuthLoadingScreen />;
   function retry() {

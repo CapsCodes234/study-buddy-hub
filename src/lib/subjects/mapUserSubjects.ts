@@ -82,6 +82,8 @@ export function mapUserSubjectToSubject(joined: JoinedUserSubject): Subject {
     customSubjectId: userSubject.custom_subject_id || undefined,
     syllabusVersionId: userSubject.syllabus_version_id || undefined,
     catalogueCode: catalogueSubject?.code || undefined,
+    customCode: customSubject?.code || undefined,
+    qualificationLabel: customSubject?.qualification_label || undefined,
     catalogueSlug: catalogueSubject?.slug || undefined,
     source,
     sortOrder: userSubject.sort_order,
@@ -99,9 +101,20 @@ export function mapUserSubjectToSubject(joined: JoinedUserSubject): Subject {
 export function mapUserSubjectsToSubjects(
   joinedSubjects: JoinedUserSubject[]
 ): Subject[] {
-  return joinedSubjects
+  const subjects = joinedSubjects
     .map(mapUserSubjectToSubject)
     .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+  const names = new Map<string, number>();
+  for (const item of subjects) {
+    const key = item.name.trim().toLowerCase();
+    names.set(key, (names.get(key) ?? 0) + 1);
+  }
+  return subjects.map(item => {
+    if (names.get(item.name.trim().toLowerCase()) === 1) return item;
+    const label = item.catalogueCode || item.customCode || item.qualificationLabel;
+    if (!label) return item;
+    return {...item, sourceName: item.name, name: item.name + ' · ' + label};
+  });
 }
 
 /**

@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/button';
 import { SubjectManageSection } from '@/components/subjects/SubjectManageSection';
 import { LegacyImport } from './LegacyImport';
 
+import { ReminderSettings } from './ReminderSettings';
+
 function Profile() {
   const {user, profile, updateName} = useAuth();
   const [name,setName] = useState(profile?.display_name ?? '');
@@ -62,7 +64,8 @@ function exportRecords({subjects,data}: Workspace) {
 
 export default function Settings(props: Workspace) {
   const {hash} = useLocation();
-  useEffect(() => {if (hash === '#subjects') document.getElementById('subjects')?.focus();}, [hash]);
+  const {user} = useAuth();
+  useEffect(() => {if (hash === '#subjects' || hash === '#reminders') document.getElementById(hash.slice(1))?.focus();}, [hash]);
   return <>
     <h1 className="page-title">Settings</h1>
     <div className="grid items-start gap-6 lg:grid-cols-2">
@@ -82,7 +85,9 @@ export default function Settings(props: Workspace) {
           </details>
         </section>
       </div>
-      <div className="min-w-0 space-y-6"><Appearance />
+      <div className="min-w-0 space-y-6">
+        {user && <ReminderSettings key={user.id} owner={user.id} />}
+        <Appearance />
         <section className="panel space-y-3 text-sm"><h2 className="section-title">Course materials</h2>
           <p>Choose a subject to review a syllabus or assessment file. Each subject has a stable accent. Your app theme stays the same.</p>
           <Button variant="outline" asChild><Link to="/subjects?open=import">Import CSV or PDF</Link></Button>

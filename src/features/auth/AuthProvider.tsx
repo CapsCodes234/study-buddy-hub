@@ -97,6 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         client.removeQueries({ queryKey: subjectQueryKeys.user(before) });
         client.removeQueries({ queryKey: ['profile', before] });
         client.removeQueries({ queryKey: ['study', before] });
+        client.removeQueries({ queryKey: ['reminders', before] });
       }
       if (event === 'PASSWORD_RECOVERY') setRecovering(true);
       else if (!next || before !== after) setRecovering(false);
@@ -105,6 +106,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     return () => subscription.unsubscribe();
   }, [client]);
+
+  useEffect(() => {
+    if (loading || !('caches' in window)) return;
+    let stopped = false;
+    let dispose: (() => void) | undefined;
+    async function start() {
+      if (!userId && !(await caches.has('sbh-device-v1'))) return;
+      const {watchDevice} = await import('@/features/notifications/push');
+      if (!stopped) dispose = watchDevice(userId);
+    }
+    void start().catch(() => {
+      if (!userId && !stopped) void caches.delete('sbh-device-v1').catch(() => undefined);
+    });
+    return () => { stopped = true; dispose?.(); };
+  }, [loading, userId]);
 
   const updatePassword = useCallback(async (password: string) => {
     if (!userId || userId !== currentId.current) throw new Error('Sign in again.');
@@ -132,7 +148,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signIn, signUp, explicitSignOut, requestReset, updatePassword,
     signOut: async () => {
       explicit.current = true;
-      try { await signOut(); } finally { explicit.current = false; }
+      try {
+        if (userId && 'caches' in window) {
+          await import('@/features/notifications/push').then(m => m.signOutDevice(userId))
+            .catch(() => caches.delete('sbh-device-v1').catch(() => undefined));
+        }
+        await signOut();
+      } finally { explicit.current = false; }
     },
     refreshProfile: async () => userId ? (await refetch()).data ?? null : null,
     updateName: (name) => updateProfile({ display_name: name.trim() || null }),

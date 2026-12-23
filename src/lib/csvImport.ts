@@ -6,7 +6,7 @@ export const fields = {
   subject: ['Subject','Course','Course name','Subject name'],
   board: ['Exam Board','Board','Awarding body'],
   qualification: ['Qualification','Qualification type'],
-  level: ['Level','Stage','Academic level'],
+  level: ['Level','Stage','Academic level','Academic stage','Curriculum stage','Study stage','Pathway','Tier'],
   componentName: ['Component Name','Assessment','Examination component','Exam component','Assessment name'],
   paperCode: ['Paper Code','Paper','Component Code'],
   duration: ['Duration (min)','Duration','Time (minutes)','Minutes','Duration minutes'],
@@ -14,14 +14,15 @@ export const fields = {
   weight: ['Weighting (%)','Weight','Weighting','Weighting percent','Percentage Weight','Percentage'],
   topicNumber: ['Topic Number','Chapter Number','Topic code'],
   outcomeNumber: ['Outcome Number','Outcome code','Objective code'],
+  syllabusCode: ['Syllabus Code','Subject Code','Qualification Code','Course Code'],
 } as const;
 export type Field = keyof typeof fields;
 export type Mapping = (Field | '')[];
 export const keys = Object.keys(fields) as Field[];
 export const basic = keys.slice(0,3);
-export const metaKeys = ['subject','board','qualification','level'] as const;
+export const metaKeys = ['subject','board','qualification','level','syllabusCode'] as const;
 export type Metadata = Record<typeof metaKeys[number], string>;
-export const blankMeta = (): Metadata => ({subject:'', board:'', qualification:'', level:''});
+export const blankMeta = (): Metadata => ({subject:'', board:'', qualification:'', level:'', syllabusCode:''});
 export interface SyllabusRow {
   mainTopic: string; subtopic: string; bulletText: string;
   level?: string; topicNumber?: string; outcomeNumber?: string; componentName?: string;
@@ -103,14 +104,16 @@ export function readSheet(text:string, separator?:string):Sheet {
   if (first < 0 || !rows.slice(first+1).some(r=>r.some(Boolean))) throw Error('Add at least one row below the headers.');
   // Reviewed downloads use a final marker column listing only protected header names.
   // No document content is evaluated. Every subsequent export re-applies the guard.
-  if (columns[columns.length-1]===guardHeader && columns.length===keys.length+1 &&
-      keys.every((k,i)=>columns[i]===fields[k][0]) && rows.slice(first+1).every(row=>
-        !row.some(Boolean) || (row.length===columns.length && (!row[keys.length] ||
-        /^guard:[a-zA-Z]+(?: [a-zA-Z]+)*$/.test(row[keys.length]))))) {
+  // The v1.1 guard predates the final Syllabus Code column.
+  const protectedKeys = columns.length === keys.length ? keys.slice(0,-1) : keys;
+  if (columns[columns.length-1]===guardHeader && columns.length===protectedKeys.length+1 &&
+      protectedKeys.every((k,i)=>columns[i]===fields[k][0]) && rows.slice(first+1).every(row=>
+        !row.some(Boolean) || (row.length===columns.length && (!row[protectedKeys.length] ||
+        /^guard:[a-zA-Z]+(?: [a-zA-Z]+)*$/.test(row[protectedKeys.length]))))) {
     columns.pop();
     for(const row of rows.slice(first+1)){
       const escaped=row.pop()?.slice(6).split(' ') || [];
-      keys.forEach((k,i)=>{
+      protectedKeys.forEach((k,i)=>{
         const value=row[i] || '';
         if(escaped.includes(k) && value.startsWith("'") && formulaLike(value.slice(1))) row[i]=value.slice(1);
       });
@@ -143,7 +146,7 @@ export function extractSheet(sheet: Sheet, mapping:Mapping):Draft {
   if (error) throw Error(error);
   const result = emptyDraft();
   const meta = new Map<string,Set<string>>(metaKeys.map(k=>[k,new Set()]));
-  const levels = new Set<string>();
+  let levelCells = 0;
   const {columns,rows,first} = sheet;
   result.blanks=first;
   columns.forEach((s,i)=>{
@@ -167,7 +170,7 @@ export function extractSheet(sheet: Sheet, mapping:Mapping):Draft {
     const [componentName,paperCode,marks,duration,weight]=(['componentName','paperCode','marks','duration','weight'] as const).map(get);
     if (cells.length !== sheet.width) result.warnings.push('Record '+row+' has '+cells.length+' columns instead of '+sheet.width+'. Check its mapping.');
     for (const k of metaKeys) if (get(k)) meta.get(k)!.add(get(k));
-    if (level) levels.add(level);
+    if (level) levelCells++;
     if (mainTopic||subtopic||bulletText||topicNumber||outcomeNumber) {
       result.syllabus.push({row,mainTopic,subtopic,bulletText,topicNumber,outcomeNumber,level});
     }
@@ -180,15 +183,25 @@ export function extractSheet(sheet: Sheet, mapping:Mapping):Draft {
   for (const k of metaKeys) {
     const values=[...meta.get(k)!];
     result.metadata[k]=values.join(' / ');
-    if (values.length>1) result.warnings.push('Multiple values found for '+fields[k][0]+'. Check the destination and source details.');
+    if (values.length>1 && k!=='level') result.warnings.push('Multiple values found for '+fields[k][0]+'. Check the destination and source details.');
   }
-  if (levels.size===1) for(const item of result.syllabus) item.level ||= result.metadata.level;
+  // Legacy exports have a sparse, separate course block with one sheet-wide Level.
+  // A regular stage column can mix classified and explicitly blank outcomes.
+  const levelIndex = indices.get('level');
+  const courseBlock = levelIndex !== undefined && key(columns[levelIndex]) === 'level' &&
+    ['subject','qualification','board'].every(k => indices.has(k as Field)) &&
+    columns.some((name, index) => !name && index < levelIndex && index > indices.get('bulletText'));
+  if (courseBlock && levelCells === 1 && result.syllabus.length > 1 && result.syllabus[0].level) {
+    for (const item of result.syllabus) item.level ||= result.metadata.level;
+    result.warnings.push('One Level in a separate course block was applied across this sheet. Check the proposed stages before saving.');
+  }
   return result;
 }
 
 export function outcomeIssue(item: SyllabusRow) {
   if (!item.mainTopic.trim() || !item.bulletText.trim()) return 'Enter a main topic and a learning outcome, or exclude this row.';
   if (item.mainTopic.length>250 || item.subtopic.length>250 || item.bulletText.length>2000) return 'Use at most 250 characters per heading and 2,000 per outcome.';
+  if (/[\r\n]/.test(item.level ?? '')) return 'Use one line for the stage name.';
   if ([item.topicNumber,item.outcomeNumber,item.level].some(s=>s && s.length>100)) return 'Limit codes and level to 100 characters.';
   return '';
 }

@@ -7,6 +7,14 @@ export default defineConfig(() => ({
   server: {
     host: "127.0.0.1",
     port: 8080,
+    // Private QA builds, fixtures and service credentials are never application assets.
+    watch: { ignored: ["**/.qa/**", "**/supabase/.temp/**"] },
+    fs: {
+      deny: [
+        ".env", ".env.*", "*.{crt,pem,key,p12,pfx,cer,der}", ".npmrc", ".yarnrc.yml", "**/.git/**",
+        "**/.qa/**", "**/supabase/.temp/**", "**/.vercel/**",
+      ],
+    },
   },
   envPrefix: ["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY", "VITE_AI_PROVIDER"],
   plugins: [
@@ -31,6 +39,7 @@ export default defineConfig(() => ({
       },
       workbox: {
         cleanupOutdatedCaches: true,
+        importScripts: ['/reminders-sw.js'],
         globIgnores: ['**/pdf*.js', '**/pdf*.mjs', '**/csv.worker*.js'],
         navigateFallback: "/index.html",
       }

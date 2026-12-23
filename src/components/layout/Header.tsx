@@ -15,7 +15,7 @@ export function Header({ subjects }: { subjects: Subject[] }) {
     isActive ? 'bg-secondary text-secondary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
   );
   return (
-    <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur">
+    <header className="sticky top-0 z-30 pt-[env(safe-area-inset-top)] border-b bg-background/95 backdrop-blur">
       <a href="#workspace" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-background focus:p-3">Skip to content</a>
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 py-2 sm:px-6 lg:px-8">
         <Link to="/" className="flex items-center gap-2 text-sm font-bold tracking-tight sm:text-base">

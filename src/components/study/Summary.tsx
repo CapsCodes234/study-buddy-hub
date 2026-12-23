@@ -5,7 +5,7 @@ import {
   dayDistance, displayDate, marksPercentage, studyPriorities, summarize,
   type ActiveSubject, type Attempt, type Deadline, type Topic, type Workspace,
 } from '@/features/study/model';
-import { eventDate, eventKind, eventTypes } from '@/features/study/planning';
+import { canComplete, eventDate, eventKind, eventTypes } from '@/features/study/planning';
 import { useToday } from '@/features/study/useToday';
 
 export function ConfidenceBar({ topics }: {topics: Topic[]}) {
@@ -57,12 +57,12 @@ export function Agenda({ data, subjects, topics }: Omit<Workspace, 'user'>) {
   const subjectFor = (id: string | null) => subjects.find(s => s.userSubjectId === id);
   const chapterIds = new Set(topics.map(t => t.chapterId));
   const upcoming = [
-    ...data.events.filter(row => !row.user_subject_id || subjectFor(row.user_subject_id)).map(event => ({
+    ...data.events.filter(row => !row.completed_at && (!row.user_subject_id || subjectFor(row.user_subject_id)) && (canComplete(row) || eventDate(row) >= today)).map(event => ({
       id: event.id, title: event.title, subject: subjectFor(event.user_subject_id),
       kind: event.source_entity_type === 'paper_plan' ? 'Paper' : eventTypes[eventKind(event)],
       date: eventDate(event), time: event.is_all_day ? '' : new Date(event.start_at).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}),
-    })).filter(item => item.date >= today),
-    ...data.deadlines.filter(row => chapterIds.has(row.custom_syllabus_node_id)).map(row => ({
+    })),
+    ...data.deadlines.filter(row => row.status === 'planned' && chapterIds.has(row.custom_syllabus_node_id)).map(row => ({
       id: row.id, title: row.title_override ?? 'Chapter deadline', kind: 'Deadline',
       date: row.due_at.slice(0, 10), time: '', subject: subjectFor(row.user_subject_id),
     })),

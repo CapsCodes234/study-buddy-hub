@@ -223,6 +223,11 @@ describe('mapUserSubjectsToSubjects', () => {
     expect(subjects).toHaveLength(2);
     expect(subjects[0].name).toBe('Mathematics'); // sort_order 0
     expect(subjects[1].name).toBe('Physics'); // sort_order 1
+    const mixed = mapUserSubjectsToSubjects(joinedSubjects.map((item, i) => ({
+      ...item, catalogueSubject: {...item.catalogueSubject, name:'Mathematics', code:i ? '9709' : '0580'},
+    })));
+    expect(mixed.map(item=>item.name)).toEqual(['Mathematics · 9709','Mathematics · 0580']);
+    expect(mixed.map(item=>item.sourceName)).toEqual(['Mathematics','Mathematics']);
   });
 });
 

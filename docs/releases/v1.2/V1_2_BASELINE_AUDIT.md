@@ -1,0 +1,16 @@
+# v1.2 baseline · 22 December 2026
+
+Started at [v1.1.0](https://github.com/CapsCodes234/study-buddy-hub/releases/tag/v1.1.0), main 5523afdb9517d577be415ff326a460b6fad3a5ad. Clean fetch and tag match. Production READY at the same SHA. All twelve original containers and seven named volumes matched the recorded stop inventory. Restored both reduced stacks, PostgreSQL first. Storage returned 502 during startup and reached 200 without a reset. Auth, REST and Storage healthy on 54321 and isolated 55321. Local and hosted histories each aligned through 17 migrations. Existing QA catalogue has CAIE A_LEVEL with three active codes 9709, 9702 and 9626. No student records in QA before synthetic testing.
+
+| Area | Active implementation and finding | Required evidence |
+| --- | --- | --- |
+| Identity | AuthProvider, guest and protected routes, account-keyed workspace, display name and password recovery exist. No new public identity is needed. | Fresh setup, recovery, logout and switch, isolation |
+| Catalogue | Active subject reads are authenticated under RLS. Board, qualification and per-qualification code and slug uniqueness exist. The page header assumes A Level. The initial picker and Settings duplicate parts of selection. | Preserve math, physics and it routes. Add shared discovery and avoid merging grades. |
+| Academic data | Owner UUID and catalogue or custom identities are distinct. Priorities, personal notes, confidence, score means, chapter deadlines and paper plans use typed rows. CSV stores stage in the outcome description. Components have separate metadata. | Preserve owner links, codes, original text and stage history, including backups |
+| Syllabus | SubjectSyllabus is the live route. It slices before grouping and starts with every rendered chapter open. Earlier legacy components are not the active page. | Deep link beyond 50, sticky header, nested selection, keyboard, reduced motion |
+| Imports | csvImport, CsvDialog, importPlan and PDF.js use editable on-device review and independent batches. No shared selection hierarchy or reliable syllabus identity check. | Round trips, unknowns, selective save, mixed sheets, partial failure and scalable review |
+| Planner | Exams, planning and useStudy already persist calendar events, attempts, deadlines and weekly reflections. No general task completion and reminder lifecycle on this route. | Avoid a competing planner. Test persistence, reschedule and cancellation. |
+| Notifications | Public preferences and notifications and private delivery and device tables exist. No demonstrated scheduled Web Push path. Workbox and appUpdates own one worker and protect tab drafts. | Ownership, key handling, dispatch authorization, retries, expiry, quiet hours and real background delivery |
+| Settings and PWA | Theme, motion, subject archive, backup and legacy imports exist. Shell caches are static. No full offline writes. | Preserve recovery, install guidance, tablet layouts, dialogs and real upgrade |
+
+Prior evidence in [v1.1 validation](../v1.1/V1_1_VALIDATION.md) covers 238 tests, 73 DB assertions, five Edge journeys and two workflows on each hosted target. Sixteen lint warnings were open. These are historical results. New regression evidence is required. No v1.2 hosted mutation or release is approved by these results.

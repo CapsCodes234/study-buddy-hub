@@ -73,8 +73,36 @@ html.reduce-motion {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Keep controls reachable around notches and the onscreen keyboard. */
+#workspace {
+  padding-bottom: max(3rem, env(safe-area-inset-bottom));
+  scroll-padding-bottom: 2rem;
+}
+[role="dialog"] {
+  max-height: min(92dvh, calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 1rem));
+  overscroll-behavior: contain;
+  scroll-padding-block: 1rem 3rem;
+}
+[role="dialog"] :is(input,textarea,select,button) {
+  scroll-margin-top: 1rem;
+}
+@media (pointer: coarse) {
+  :is(main,header,[role="dialog"],[role="menu"]) :is(button,select,input:not([type="checkbox"],[type="radio"]),[role="menuitem"],summary) {
+    min-height: 44px;
+  }
+  :is(main,header,[role="dialog"]) :is(input,textarea,select) {
+    font-size: max(1rem, 16px);
+  }
+  :is(main,[role="dialog"]) summary {
+    padding-block: 0.65rem;
   }
 }
 
@@ -354,17 +382,17 @@ html.reduce-motion {
 @layer utilities {
   /* Fade in animation */
   .animate-in {
-    animation: fadeIn 0.3s ease-out;
+    animation: sbhEnter 170ms ease-out;
   }
 
-  @keyframes fadeIn {
+  @keyframes sbhEnter {
     from {
       opacity: 0;
-      transform: translateY(8px);
+      translate: 0 4px;
     }
     to {
       opacity: 1;
-      transform: translateY(0);
+      translate: 0 0;
     }
   }
 

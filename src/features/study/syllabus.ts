@@ -2,7 +2,7 @@ import { supabase } from '@/integrations/supabase/client';
 import type { ConfidenceState } from '@/types/reminders';
 import type { SyllabusRow } from '@/lib/csvImport';
 import {
-  confidenceValues, isDateKey, prepareTopics, StudyError,
+  confidenceValues, isDateKey, prepareTopics, stageOf, StudyError, withStage,
   type Deadline, type Node, type Topic,
 } from './model';
 
@@ -20,12 +20,13 @@ export async function addTopics(user: string, subject: string, nodes: Node[], en
   return prepared;
 }
 
-export function updateOutcome(topic: Topic, title: string) {
+export function updateOutcome(topic: Topic, title: string, level?: string) {
   const { node } = topic;
   if (!title.trim() || title.length > 2000) throw new StudyError('Enter an outcome of up to 2,000 characters.');
   return checked(supabase.rpc('update_custom_syllabus_node_if_version', {
     p_node_id: node.id, p_base_version: node.version, p_title: title.trim(),
-    p_parent_id: node.parent_id, p_node_code: node.node_code, p_description: node.description,
+    p_parent_id: node.parent_id, p_node_code: node.node_code, p_description:
+      level === undefined || level === (stageOf(node) ?? '') ? node.description : withStage(node.description, level),
     p_node_type: node.node_type, p_sort_order: node.sort_order,
   }));
 }
@@ -59,7 +60,7 @@ export function saveNote(topic: Topic, content: string) {
   }));
 }
 
-export function setDeadline(topic: Topic, date: string, current?: Deadline) {
+export function setDeadline(topic: Topic, date: string, current?: Deadline, reminder = true, done = false) {
   if (!date && current) return checked(supabase.rpc('soft_delete_chapter_deadline', {
     p_deadline_id: current.id, p_base_version: current.version,
   }));
@@ -67,10 +68,10 @@ export function setDeadline(topic: Topic, date: string, current?: Deadline) {
   const due = date + 'T12:00:00Z';
   if (current) return checked(supabase.rpc('update_chapter_deadline_if_version', {
     p_deadline_id: current.id, p_base_version: current.version, p_title_override: topic.mainTopic,
-    p_due_at: due, p_status: 'planned', p_reminder_enabled: true,
+    p_due_at: due, p_status: done ? 'completed' : 'planned', p_reminder_enabled: reminder,
   }));
   return checked(supabase.from('chapter_deadlines').insert({
     user_id: topic.node.user_id, user_subject_id: topic.node.user_subject_id, custom_syllabus_node_id: topic.chapterId,
-    title_override: topic.mainTopic, due_at: due, reminder_enabled: true, client_operation_id: crypto.randomUUID(),
+    title_override: topic.mainTopic, due_at: due, reminder_enabled: reminder, client_operation_id: crypto.randomUUID(),
   }));
 }

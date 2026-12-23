@@ -4,6 +4,7 @@ export type Status = 'Red' | 'Amber' | 'Green' | null;
 
 export interface Subject {
   id: string;
+  sourceName?: string; // Name before disambiguating courses with the same title
   name: string;
   weight?: number; // Optional weight for weighted progress calculation
   color: string; // Accent color for the subject
@@ -13,6 +14,8 @@ export interface Subject {
   customSubjectId?: string;
   syllabusVersionId?: string | null;
   catalogueCode?: string | null;
+  customCode?: string | null;
+  qualificationLabel?: string | null;
   catalogueSlug?: string | null;
   source?: 'catalogue' | 'custom' | 'local';
   sortOrder?: number;
