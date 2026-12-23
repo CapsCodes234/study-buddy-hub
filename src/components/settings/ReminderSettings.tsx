@@ -32,6 +32,30 @@ const zones = (Intl as typeof Intl & {supportedValuesOf?: (type: 'timeZone') => 
 const check = 'flex min-h-11 items-center gap-3 text-sm cursor-pointer';
 const hint = 'text-sm leading-relaxed text-muted-foreground';
 
+function ConnectButton({disabled, onConnect}: {disabled: boolean; onConnect: () => void}) {
+  const [worker, setWorker] = useState<'starting' | 'slow' | 'ready'>('starting');
+  useEffect(() => {
+    let mounted = true;
+    const timer = window.setTimeout(() => setWorker('slow'), 15000);
+    // Wait before enabling the button so the click itself can request permission.
+    void navigator.serviceWorker.ready.then(() => {
+      window.clearTimeout(timer);
+      if (mounted) setWorker('ready');
+    });
+    return () => {
+      mounted = false;
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  return <>
+    <Button disabled={disabled || worker !== 'ready'} onClick={onConnect}>Connect this device</Button>
+    {worker !== 'ready' && <p role="status" className={hint}>{worker === 'slow'
+      ? 'Still preparing notifications. Check your connection. If this continues, save your work and reload.'
+      : 'Preparing notifications on this device…'}</p>}
+  </>;
+}
+
 function Installation() {
   return <details className="text-sm">
     <summary className="cursor-pointer py-3 font-medium text-primary">Install on a phone, tablet or computer</summary>
@@ -156,10 +180,10 @@ export function ReminderSettings({owner}: {owner: string}) {
         {deviceQuery.isError && <><p className={hint}>Device service unavailable.</p><Button variant="outline" onClick={()=>void deviceQuery.refetch()}>Retry devices</Button></>}
         {devices && !devices.current && (state === 'granted' || state === 'default') && <>
           <label className="field">Device name<Input maxLength={48} value={label} onChange={e=>setLabel(e.target.value)} /></label>
-          <Button disabled={!label.trim()} onClick={()=>void action(async () => {
+          <ConnectButton disabled={!label.trim()} onConnect={()=>void action(async () => {
             await connectDevice(owner, devices.publicKey, label.trim(), prefs.push_enabled);
             return prefs.push_enabled ? 'Device connected. Send a test to check delivery.' : 'Device connected. Switch on reminders above to start.';
-          }, true)}>Connect this device</Button>
+          }, true)} />
         </>}
         {devices?.devices.map(device => <div key={device.id} className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
           <div className="min-w-0 text-sm">

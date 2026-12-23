@@ -237,6 +237,11 @@ test('permission states, failed preference write and retry in QA', async ({page}
         Reflect.deleteProperty(window,'PushManager');
         return;
       }
+      if (mode==='default') {
+        const ready=navigator.serviceWorker.ready;
+        const delay=new Promise<void>(done=>window.addEventListener('qa:activate',()=>done(),{once:true}));
+        Object.defineProperty(navigator.serviceWorker,'ready',{get:()=>delay.then(()=>ready)});
+      }
       let permission=mode;
       Object.defineProperty(Notification,'permission',{configurable:true,get:()=>permission});
       Object.defineProperty(Notification,'requestPermission',{configurable:true,value:async()=>{
@@ -247,6 +252,9 @@ test('permission states, failed preference write and retry in QA', async ({page}
       }});
     });
     await setup(page,await qa.create());
+    await expect(page.getByText('Preparing notifications on this device…')).toBeVisible();
+    await expect(connect(page)).toBeDisabled();
+    await page.evaluate(()=>window.dispatchEvent(new Event('qa:activate')));
     await expect(connect(page)).toBeEnabled();
     expect(await page.evaluate(()=>localStorage.getItem('qa:prompt-count'))).toBeNull();
     await connect(page).click();
