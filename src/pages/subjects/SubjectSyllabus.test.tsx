@@ -4,6 +4,8 @@ import { expect, it, vi } from 'vitest';
 import { emptyStudy, type SubjectWorkspace, type Topic } from '@/features/study/model';
 import SubjectSyllabus from './SubjectSyllabus';
 
+// The navigator renders a supplied workspace and must never start a live client.
+vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 vi.mock('@/features/study/useStudy', () => ({ useSave: () => ({ busy: false }) }));
 vi.mock('@/components/study/CsvDialog', () => ({ CsvDialog: () => null }));
 vi.mock('@/features/study/syllabus', () => ({}));
