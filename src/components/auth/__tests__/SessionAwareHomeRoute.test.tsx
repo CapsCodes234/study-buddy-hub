@@ -39,7 +39,7 @@ describe("SessionAwareHomeRoute", () => {
     );
 
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Restoring your study session",
+      "Opening Study Buddy Hub",
     );
     expect(screen.queryByText("Public landing")).not.toBeInTheDocument();
     expect(

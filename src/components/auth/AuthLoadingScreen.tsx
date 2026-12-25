@@ -7,7 +7,7 @@ export function AuthLoadingScreen() {
         aria-live="polite"
       >
         <span className="h-5 w-5 animate-spin rounded-full border-2 border-current border-r-transparent" />
-        Restoring your study session…
+        Opening Study Buddy Hub…
       </div>
     </main>
   );

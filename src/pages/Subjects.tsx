@@ -1,14 +1,18 @@
-import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SubjectManageSection } from '@/components/subjects/SubjectManageSection';
 import { ConfidenceBar } from '@/components/study/Summary';
 import { type Workspace, summarize } from '@/features/study/model';
+import { reveal } from '@/lib/reveal';
 
 import { actions, type Action } from '@/features/subjects/destinations';
 
 export default function Subjects({subjects,data,topics}:Workspace){
   const [params]=useSearchParams();
+  const {hash,key:visit}=useLocation();
+  useEffect(()=>{ if(hash==='#manage') reveal(document.getElementById('manage')); },[hash,visit]);
   const key=params.get('open') as Action;
   const action=Object.prototype.hasOwnProperty.call(actions,key)?actions[key]:undefined;
   return <>
@@ -19,11 +23,11 @@ export default function Subjects({subjects,data,topics}:Workspace){
           'Open a workspace to study, or manage the subjects in your account.'}</p>
       </div>
       {action?<Button asChild variant="outline"><Link to="/subjects">All subjects</Link></Button>:
-        <Button asChild variant="outline"><a href="#manage">Manage subjects</a></Button>}
+        <Button asChild variant="outline"><Link to="#manage">Manage subjects</Link></Button>}
     </div>
     {!subjects.length&&<section className="panel space-y-2">
       <h2 className="section-title">No active subjects yet</h2>
-      <p className="text-sm">Use Add Subject below to choose a course or create your own. You can also restore an archived subject.</p>
+      <p className="text-sm">Use Add subject below to choose a course or create your own. You can also restore an archived subject.</p>
     </section>}
     <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {subjects.map(s=>{
@@ -49,6 +53,6 @@ export default function Subjects({subjects,data,topics}:Workspace){
         </li>;
       })}
     </ul>
-    <section id="manage" tabIndex={-1} className="scroll-mt-32"><SubjectManageSection/></section>
+    <section id="manage" tabIndex={-1}><SubjectManageSection/></section>
   </>;
 }

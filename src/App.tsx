@@ -2,7 +2,7 @@
  * App routing with authenticated and guest-only route boundaries.
  */
 
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useLayoutEffect, useRef } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   BrowserRouter,
@@ -11,6 +11,7 @@ import {
   Route,
   Routes,
   useLocation,
+  useNavigationType,
 } from "react-router-dom";
 
 import { GuestOnlyRoute } from "@/components/auth/GuestOnlyRoute";
@@ -19,8 +20,7 @@ import { AuthLoadingScreen } from "@/components/auth/AuthLoadingScreen";
 import { SessionAwareHomeRoute } from "@/components/auth/SessionAwareHomeRoute";
 import { SubjectThemeProvider } from "@/components/providers/SubjectThemeProvider";
 import { ThemeProvider } from "@/components/ui/ThemeProvider";
-import { Toaster as Sonner } from "@/components/ui/sonner";
-import { Toaster } from "@/components/ui/toaster";
+import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import AuthPage from "@/pages/Auth";
@@ -106,12 +106,34 @@ export function AppRoutes() {
   );
 }
 
-function ScrollToTop() {
-  const { pathname, search, hash } = useLocation();
-  const hasTarget = !!hash || new URLSearchParams(search).has('highlight');
-  useEffect(() => {
-    if (!hasTarget) window.scrollTo({ top: 0, behavior: "auto" });
-  }, [pathname, hasTarget]);
+/** Opens a page at the top. Back and Forward return to where the student left it. */
+export function ScrollPosition() {
+  const { key, pathname, search, hash } = useLocation();
+  const returning = useNavigationType() === "POP";
+  const hasTarget = !!hash || new URLSearchParams(search).has("highlight");
+  const positions = useRef(new Map<string, number>());
+  const page = useRef<string>();
+
+  // The browser would restore the position before the page is rendered, while the old one still shows.
+  useLayoutEffect(() => {
+    const { scrollRestoration } = window.history;
+    window.history.scrollRestoration = "manual";
+    return () => { window.history.scrollRestoration = scrollRestoration; };
+  }, []);
+
+  useLayoutEffect(() => {
+    const opened = page.current !== pathname;
+    page.current = pathname;
+    const position = returning ? positions.current.get(key) : undefined;
+    // A page with a target scrolls to it by itself. Changes within a page keep the reader's place.
+    if (!hasTarget && (opened || position !== undefined)) {
+      window.scrollTo({ top: position ?? 0, behavior: "instant" });
+    }
+    const record = () => { positions.current.set(key, window.scrollY); };
+    record();
+    window.addEventListener("scroll", record, { passive: true });
+    return () => window.removeEventListener("scroll", record);
+  }, [key, pathname, hasTarget, returning]);
 
   return null;
 }
@@ -122,9 +144,8 @@ const App = () => (
       <AuthProvider>
         <TooltipProvider>
           <Toaster />
-          <Sonner />
           <BrowserRouter>
-            <ScrollToTop />
+            <ScrollPosition />
             <AppRoutes />
           </BrowserRouter>
         </TooltipProvider>

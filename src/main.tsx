@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { AuthLoadingScreen } from './components/auth/AuthLoadingScreen';
 import { registerUpdates } from './appUpdates';
 import './index.css';
 
@@ -19,7 +20,7 @@ class AppBoundary extends Component<{children: ReactNode}> {
 }
 
 const root = createRoot(document.getElementById('root')!);
-root.render(<div role="status" className="grid min-h-screen place-items-center font-semibold">Opening Study Buddy Hub…</div>);
+root.render(<AuthLoadingScreen />);
 void import('./App').then(({default:App}) => {
   root.render(<AppBoundary><App /></AppBoundary>);
 }).catch(() => root.render(<Unavailable />));
