@@ -1,6 +1,6 @@
 # Study Buddy Hub
 
-[Open Study Buddy Hub](https://study-buddy-hub.vercel.app/) · [First session guide](docs/releases/v1.2/V1_2_PILOT_GUIDE.md) · [Architecture and privacy](docs/architecture/V1_1.md) · [Operations and testing](docs/qa/V1_1_OPERATIONS.md) · [v1.2 release report](docs/releases/v1.2/V1_2_RELEASE_REPORT.md)
+[Open Study Buddy Hub](https://study-buddy-hub.vercel.app/) · [First session guide](docs/releases/v1.2/V1_2_PILOT_GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [Operations](docs/OPERATIONS.md) · [Backup and recovery](docs/BACKUP_AND_RECOVERY.md) · [What changed in v1.2.1](docs/releases/v1.2.1/IMPROVEMENTS.md)
 
 Study Buddy Hub helps students plan revision, from school subjects and A Levels to university modules and independent courses. Bring your own syllabus, record confidence as you study, and compare marks across practice papers. Students on other courses can create their own subjects.
 
@@ -53,6 +53,8 @@ npm run lint
 npm run typecheck
 npm test
 npm run build
+npm run test:smoke
+node --test scripts/*.test.mjs
 npm audit --omit=dev
 npm audit
 npx supabase test db --local
@@ -60,13 +62,13 @@ npx supabase db lint --local --schema public,private --level warning --fail-on e
 git diff --check
 ```
 
-For browser tests, follow the [isolated QA setup](docs/qa/V1_OPERATIONS.md) first. The suite uses synthetic accounts, a disposable database and a local mail catcher. The ordinary unit suite and CI build require no production credentials.
+`npm run test:smoke` opens the production build in Chrome against an in-memory backend, so it needs no account or database. Set `SBH_BROWSER=msedge` to use Edge. The longer journeys in `npm run test:e2e` need the [isolated QA setup](docs/qa/V1_OPERATIONS.md) with synthetic accounts, a disposable database and a local mail catcher. CI needs no production credentials. [Operations](docs/OPERATIONS.md#which-checks-run-where) lists what CI covers and what it doesn't.
 
 ## Architecture and deployment
 
 React 18 and TypeScript run in a Vite SPA with React Router, TanStack Query, Tailwind and Radix UI. Supabase Auth supplies the session. PostgreSQL policies, ownership constraints and version-aware database functions protect study records. The browser uses the typed public client. Vercel serves the built `dist` directory and rewrites deep links. The app shell can be installed. Network access is needed to retrieve or change academic records.
 
-Use the [operator guide](docs/qa/V1_OPERATIONS.md) for Vercel configuration, previews, callback URLs, database migration gates, smoke checks, rollbacks and account deletion. The original design and revival documents remain historical planning material. The current implementation, versioned SQL and linked v1 guides supersede proposed functionality.
+Start with [Architecture](docs/ARCHITECTURE.md) and [Operations](docs/OPERATIONS.md), which covers releases, rollback and pausing reminders. The [first operator guide](docs/qa/V1_OPERATIONS.md) still describes the Vercel configuration, callback URLs and account deletion. Earlier design and revival documents are historical planning material. The code, the migrations and these guides take precedence.
 
 ## Data and limitations
 
