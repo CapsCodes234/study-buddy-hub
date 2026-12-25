@@ -8,10 +8,10 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same pull request replaces the older run.
+# A newer push to a pull request replaces the older run. Each commit on main keeps its own result.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 
 jobs:
   validate:
