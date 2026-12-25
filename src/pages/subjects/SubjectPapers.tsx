@@ -83,13 +83,13 @@ export default function SubjectPapers(props: SubjectWorkspace) {
         <ol className="divide-y">{rows.slice(0, limit).map(row => {
           const paper = attemptInput(row);
           return <li key={row.id} tabIndex={-1} id={row.id} className="space-y-3 py-5">
-            <div className="action-row">
-              <div className="min-w-0 flex-1 basis-48">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
                 <p className="font-semibold">{paper.name}</p>
                 <p className="text-sm text-muted-foreground">{sessions[paper.session]} {paper.year}{paper.variant && ' · Variant ' + paper.variant}</p>
                 <p className="text-sm text-muted-foreground">{displayDate(paper.date)}{paper.duration && ' · ' + paper.duration + ' min'}</p>
               </div>
-              <span className="text-lg font-semibold tabular-nums">{row.score}/{row.max_marks} · {scoreOf(row)}%</span>
+              <span className="shrink-0 font-semibold tabular-nums sm:text-lg">{row.score}/{row.max_marks} · {scoreOf(row)}%</span>
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden><div className="subject-progress-indicator h-full bg-accent" style={{width: scoreOf(row) + '%'}} /></div>
             {row.notes && <p className="whitespace-pre-wrap text-sm">{row.notes}</p>}
