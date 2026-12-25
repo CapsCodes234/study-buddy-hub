@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -43,16 +43,30 @@ function keys() {
   return { admin, public: publishable };
 }
 
+const address = (marker: string) => 'sbh-v1-qa-' + marker + '@example.com';
+
+// Asks again only when no answer arrived, for example after a dropped connection.
+async function answered<T extends {error: unknown; status?: number}>(ask: () => PromiseLike<T>) {
+  for (let attempt = 1; ; attempt++) {
+    const result = await ask();
+    const lost = isAuthRetryableFetchError(result.error) || result.status === 0;
+    if (!lost || attempt === 6) return result;
+    await new Promise(done => setTimeout(done, 5000));
+  }
+}
+
 export function testAccounts() {
   const credentials = keys();
   const options = {auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}};
-  const admin = createClient(api,credentials.admin,options);
+  const admin = createClient(api,credentials.admin,{...options, global: {
+    fetch: (url, init) => fetch(url, {...init, signal: AbortSignal.timeout(20000)}),
+  }});
   const accounts: {id:string; email:string; marker:string; registration?:boolean}[] = [];
   async function register(page: Page) {
     if (!local || new URL(page.url()).origin !== origin) throw Error('Registration tests are local only.');
     verifyTarget();
     const marker = randomUUID();
-    const email = 'sbh-v1-qa-' + marker + '@example.com';
+    const email = address(marker);
     await page.locator('#display-name').fill(marker);
     await page.locator('#email').fill(email);
     await page.locator('#password').fill('Q7a!' + randomUUID());
@@ -67,31 +81,41 @@ export function testAccounts() {
   async function create() {
     verifyTarget();
     const marker = randomUUID();
-    const email = 'sbh-v1-qa-' + marker + '@example.com';
     const password = 'T3!' + randomUUID();
-    const result = await admin.auth.admin.createUser({email,password,email_confirm:true,app_metadata:{sbh_qa:marker}});
+    // Record the account before asking for it. A lost answer must not leave an unknown account behind.
+    const account: typeof accounts[number] = {id:randomUUID(),email:address(marker),marker};
+    accounts.push(account);
+    const result = await admin.auth.admin.createUser({
+      id:account.id,email:account.email,password,email_confirm:true,app_metadata:{sbh_qa:marker},
+    });
     if (result.error || !result.data.user) throw Error('Unable to create synthetic account. ' + result.error?.code);
-    const id = result.data.user.id;
-    accounts.push({id,email,marker});
-    return { id,email,password };
+    account.id = result.data.user.id;
+    return { id:account.id,email:account.email,password };
   }
-  async function cleanup() {
+  /** Also removes accounts left by an interrupted run, given the id and marker recorded for them. */
+  async function cleanup(leftovers: {id:string; marker:string}[] = []) {
+    accounts.push(...leftovers.map(({id,marker}) => ({id,marker,email:address(marker)})));
     const failures: string[] = [];
     for (const {id,email,marker,registration} of accounts) {
       verifyTarget();
-      const {data:{user}} = await admin.auth.admin.getUserById(id);
-      const proof = registration && local ? user?.user_metadata?.display_name : user?.app_metadata?.sbh_qa;
-      if (!user || user.email !== email || proof !== marker || email !== 'sbh-v1-qa-' + marker + '@example.com') {
-        failures.push('identity mismatch'); continue;
+      const {data:{user},error:lookup} = await answered(() => admin.auth.admin.getUserById(id));
+      if (!user && lookup?.status !== 404) {
+        failures.push('no answer for ' + id); continue;
       }
-      const {error} = await admin.auth.admin.deleteUser(id);
-      const verify = await admin.auth.admin.getUserById(id);
-      const rows = await admin.from('profiles').select('user_id').eq('user_id',id);
-      if (error || verify.data.user || verify.error?.status !== 404 || rows.error || rows.data.length) {
-        failures.push('cleanup ' + (error?.code ?? verify.error?.status));
+      if (user) {
+        const proof = registration && local ? user.user_metadata?.display_name : user.app_metadata?.sbh_qa;
+        if (user.email !== email || proof !== marker || email !== address(marker)) {
+          failures.push('identity mismatch ' + id); continue;
+        }
+        await answered(() => admin.auth.admin.deleteUser(id));
+      }
+      const verify = await answered(() => admin.auth.admin.getUserById(id));
+      const rows = await answered(() => admin.from('profiles').select('user_id').eq('user_id',id));
+      if (verify.data.user || verify.error?.status !== 404 || rows.error || rows.data.length) {
+        failures.push('not removed ' + id);
       }
     }
-    if (failures.length) throw Error('QA cleanup needs inspection. ' + failures.join(', '));
+    if (failures.length) throw Error('QA cleanup needs inspection: ' + failures.join(', '));
     console.log('Verified cleanup of',accounts.length,'synthetic accounts');
   }
   const client = () => createClient(api,credentials.public,options);
