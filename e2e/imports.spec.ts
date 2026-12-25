@@ -38,12 +38,13 @@ test('global actions, independent CSV sections and local PDF review persist for 
     await p.locator('#email').fill(a.email);
     await p.locator('#password').fill(a.password);
     await p.locator('button[type=submit]').click();
-    await button('Get Started').click();
-    await link('Add or restore a subject').click();
+    await button('Get started').click();
+    await button('Subjects').click();
+    await p.getByRole('menuitem',{name:'All subjects'}).click();
     await expect(p.getByText('No active subjects yet')).toBeVisible();
     await link('Dashboard').click();
     for(const name of ['Information Technology','Mathematics']) await p.getByLabel(name,{exact:true}).click();
-    await button('Confirm Selection').click();
+    await button('Confirm selection').click();
     await link('Open syllabus').click();
     await expect(p.getByRole('heading',{name:'Choose a subject'})).toBeVisible();
     await subject('Mathematics').click();

@@ -18,9 +18,9 @@ async function setup(page: Page, user: {email:string;password:string}) {
   await page.locator('#email').fill(user.email);
   await page.locator('#password').fill(user.password);
   await page.locator('button[type=submit]').click();
-  await button(page,'Get Started').click();
+  await button(page,'Get started').click();
   await page.getByLabel('Mathematics',{exact:true}).check();
-  await button(page,'Confirm Selection').click();
+  await button(page,'Confirm selection').click();
   await page.getByRole('link',{name:'Open syllabus'}).waitFor();
   await page.goto('/exams');
   await page.getByRole('link',{name:'Reminders',exact:true}).click();

@@ -23,7 +23,7 @@ test('tablet subject discovery, mixed stages, linked tasks and a second browser 
     await p.setViewportSize({width:820,height:1180});
     await login(p,account);
     expect(await p.evaluate(()=>navigator.maxTouchPoints)).toBeGreaterThan(0);
-    await button(p,'Get Started').tap();
+    await button(p,'Get started').tap();
     const query=p.getByLabel('Search subjects',{exact:true});
     await query.waitFor();
     await p.getByLabel('Exam board',{exact:true}).selectOption('CAIE');
@@ -41,7 +41,7 @@ test('tablet subject discovery, mixed stages, linked tasks and a second browser 
     await p.getByRole('checkbox',{name:/0580/}).check();
     await expect(p.getByText(/3 \/ 7 selected/)).toBeVisible();
     await widthCheck(p);
-    await button(p,'Confirm Selection').tap();
+    await button(p,'Confirm selection').tap();
     await p.getByRole('link',{name:'Open syllabus'}).first().waitFor();
     await p.goto('/caie-igcse-0580/syllabus');
     await expect(p.getByText(/IGCSE A\*–G · 0580/)).toBeVisible();
@@ -63,7 +63,7 @@ test('tablet subject discovery, mixed stages, linked tasks and a second browser 
     await p.getByLabel('Qualification',{exact:true}).fill('AS & A Level');
     await button(p,'Import rows').click();
     await p.getByRole('dialog').waitFor({state:'detached'});
-    await expect(p.getByText('180 matching outcomes across 3 topics')).toBeVisible();
+    await expect(p.getByText('180 outcomes in 3 topics')).toBeVisible();
     await p.getByLabel('Jump to topic').selectOption({index:3});
     await expect(p.getByText('Exercise 120',{exact:true})).toBeVisible();
     await p.setViewportSize({width:1180,height:820});
@@ -110,10 +110,10 @@ test('tablet subject discovery, mixed stages, linked tasks and a second browser 
     await button(mobile,'Delete event').click();
     await expect(mobile.getByText('Revised task',{exact:true})).toHaveCount(0);
     await p.goto('/settings#subjects');
-    await button(p,'Add Subject').click();
-    await p.getByRole('tab',{name:'Custom Subject'}).click();
+    await button(p,'Add subject').click();
+    await p.getByRole('tab',{name:'Custom subject'}).click();
     await p.locator('#custom-name').fill('Independent project');
-    await button(p,'Add Custom Subject').click();
+    await button(p,'Add custom subject').click();
     await p.getByRole('dialog').waitFor({state:'detached'});
     await p.reload();
     await expect(p.getByText('Independent project',{exact:true}).first()).toBeVisible();

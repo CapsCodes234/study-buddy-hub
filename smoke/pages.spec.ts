@@ -1,0 +1,54 @@
+import AxeBuilder from '@axe-core/playwright';
+import type { Page } from '@playwright/test';
+import { expect, test, visit } from './test';
+
+const guest = { landing: '/', 'sign in': '/login', 'create account': '/signup', 'reset password': '/reset-password' };
+const student = {
+  dashboard: '/', subjects: '/subjects', progress: '/analytics', planner: '/exams', settings: '/settings',
+  overview: '/math', syllabus: '/math/syllabus', notes: '/math/notes', papers: '/math/papers', 'new password': '/reset-password',
+};
+const widths = [320, 390, 600, 768, 1024, 1280];
+
+async function check(page: Page, name: string) {
+  await expect(page.locator('h1').first()).toBeVisible();
+  await expect(page.locator('main [role=status].motion-safe\\:animate-pulse')).toHaveCount(0);
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  expect.soft(violations.map(item => item.id + ' · ' + item.nodes[0].target.join(' ')), name).toEqual([]);
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 800 });
+    const extra = await page.evaluate(() => Math.max(...[...document.querySelectorAll('html, main, header')].map(el => el.scrollWidth - el.clientWidth)));
+    expect.soft(extra, name + ' is wider than a ' + width + 'px screen').toBeLessThanOrEqual(1);
+  }
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test.describe(colorScheme, () => {
+    for (const [name, path] of Object.entries(guest)) test(name + ' is accessible and fits every width', async ({ page }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await visit(page, path, { signedIn: false });
+      await check(page, name);
+    });
+    for (const [name, path] of Object.entries(student)) test(name + ' page is accessible and fits every width', async ({ page }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await visit(page, path);
+      await check(page, name);
+    });
+  });
+}
+
+test('a new student goes from welcome to a first outcome', async ({ page }) => {
+  const backend = await visit(page, '/', { tables: {}, onboarded: false });
+  await expect(page.getByRole('button', { name: 'Get started' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.getByLabel('Mathematics', { exact: true }).check();
+  await page.getByRole('button', { name: 'Confirm selection' }).click();
+  await page.getByRole('link', { name: 'Open syllabus' }).click();
+  await expect(page.getByRole('heading', { name: 'Build your own syllabus' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add outcome' }).click();
+  await page.getByLabel('Chapter').fill('Quadratics');
+  await page.getByLabel('Learning outcome').fill('Complete the square');
+  await page.getByRole('dialog').getByRole('button', { name: 'Add outcome' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('Complete the square', { exact: true })).toBeVisible();
+  expect(backend.tables.custom_syllabus_nodes).toHaveLength(2);
+});
