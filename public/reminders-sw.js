@@ -9,6 +9,15 @@
     return response ? response.json() : null;
   }
 
+  // Browsers load the icon before they display an alert. Use the app's saved copy so a slow
+  // connection can't hold back a reminder that has already arrived.
+  async function savedIcon() {
+    const response = await caches.match('/icons/icon-192.png', { ignoreSearch: true });
+    if (!response) return undefined;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return 'data:image/png;base64,' + btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''));
+  }
+
   self.addEventListener('push', event => {
     event.waitUntil((async () => {
       let message;
@@ -16,10 +25,11 @@
       const local = await binding();
       if (!local?.id || local.id !== message?.device || !local.enabled) return;
       const test = message.test === true;
+      const icon = await savedIcon().catch(() => undefined);
       await self.registration.showNotification('Study Buddy Hub', {
         body: test ? 'Test reminder received on this device.' : 'You have a study reminder. Open your planner.',
-        icon: '/icons/icon-192.png',
-        badge: '/icons/icon-192.png',
+        icon,
+        badge: icon,
         tag: test ? 'study-buddy-test' : 'study-buddy-reminder',
         renotify: false,
         data: { device: local.id },

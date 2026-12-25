@@ -1,17 +1,17 @@
 import { chromium, expect, test, type Page } from '@playwright/test';
 import { api, isLocal, testAccounts } from './accounts';
+import { watchAlerts } from './alerts';
 
 const bindingKey = '/__sbh-reminder-binding';
 const button = (page: Page, name: string) => page.getByRole('button',{name,exact:true});
 const connect = (page: Page) => button(page,'Connect this device');
-// Fresh profiles can still be precaching the app when the settings page opens.
-// These delivery checks need an active worker before a real user gesture.
+// A fresh profile can still be downloading the app. The button is enabled once the worker is active.
 async function connectReadyDevice(page: Page) {
-  await page.waitForFunction(async () =>
-    !!(await navigator.serviceWorker.getRegistration('/'))?.active, undefined, {timeout:60000});
+  await expect(connect(page)).toBeEnabled({timeout:120000});
   await connect(page).click();
 }
 const toggle = (page: Page) => page.getByRole('switch',{name:'Reminders on all connected devices'});
+const until = (time: number) => new Promise(done => setTimeout(done, Math.max(0, time - Date.now())));
 
 async function setup(page: Page, user: {email:string;password:string}) {
   await page.goto('/login');
@@ -53,6 +53,7 @@ test('native browser subscription, private Web Push, device controls and account
     baseURL,channel:process.env.SBH_BROWSER,headless:true,ignoreDefaultArgs:['--disable-background-networking'],
     args:['--disable-sync'],viewport:{width:820,height:1180},
   });
+  const browserLog = await watchAlerts(context, baseURL!);
   const page = await context.newPage();
   const errors:string[]=[];
   page.on('pageerror', e=>errors.push(e.name));
@@ -94,10 +95,9 @@ test('native browser subscription, private Web Push, device controls and account
     await expect(send).toBeEnabled({timeout:30000});
     console.log('provider',await deviceStatus(page));
     await expect(page.getByText(/push service accepted your test/)).toBeVisible({timeout:2000});
-    await expect.poll(()=>alerts(page),{timeout:60000,intervals:[500,1000,2000]}).toContainEqual({
+    console.log('Real Web Push with app open', await browserLog.expectAlert({
       title:'Study Buddy Hub', body:'Test reminder received on this device.', tag:'study-buddy-test',
-    });
-    console.log('Received a real Web Push with app open');
+    }, 60000));
     await toggle(page).uncheck();
     await expect(send).toBeDisabled();
     await expect.poll(()=>alerts(page)).toEqual([]);
@@ -139,8 +139,10 @@ test('native browser subscription, private Web Push, device controls and account
 });
 
 // The scheduler must be active on the verified target. No manual tick or simulated event.
-test('scheduled private reminder to background and closed Study Buddy tabs',async ({baseURL})=>{
+// Freezing a page seconds after minimizing is harsher than normal use, where browsers wait minutes.
+for (const background of ['minimized', 'minimized and frozen']) test(`scheduled private reminder to ${background} and closed Study Buddy tabs`,async ({baseURL})=>{
   test.skip(process.env.SBH_SCHEDULED_PUSH !== '1','Requires a running scheduler and native OS delivery.');
+  test.setTimeout(480000);
   const qa = testAccounts();
   const launch = () => chromium.launchPersistentContext('',{
     baseURL,channel:process.env.SBH_BROWSER,headless:true,ignoreDefaultArgs:['--disable-background-networking'],
@@ -149,6 +151,7 @@ test('scheduled private reminder to background and closed Study Buddy tabs',asyn
   const first = await launch();
   const second = await launch();
   try {
+    const logs = [await watchAlerts(first, baseURL!), await watchAlerts(second, baseURL!)];
     const account=await qa.create();
     await first.grantPermissions(['notifications'],{origin:baseURL});
     await second.grantPermissions(['notifications'],{origin:baseURL});
@@ -174,39 +177,33 @@ test('scheduled private reminder to background and closed Study Buddy tabs',asyn
     const client=qa.client();
     const auth=await client.auth.signInWithPassword({email:account.email,password:account.password});
     expect(!!auth.error).toBe(false);
-    const neutral=await first.newPage();
-    await neutral.bringToFront();
-    await second.newPage();
+    // Leave the app about 17 seconds before the scheduler's next minute. Alerts once went unseen after such a short gap.
+    const tick = Math.ceil((Date.now() + 18500) / 60000) * 60000;
+    await until(tick - 17000);
+    await logs[0].page.bringToFront();
     await b.close();
     expect(second.pages().some(p=>p.url().startsWith(baseURL!))).toBe(false);
     const session = await first.newCDPSession(a);
     const {windowId} = await session.send('Browser.getWindowForTarget');
     await session.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'minimized'}});
-    await session.send('Page.setWebLifecycleState',{state:'frozen'});
+    if (background.endsWith('frozen')) await session.send('Page.setWebLifecycleState',{state:'frozen'});
     expect((await session.send('Browser.getWindowBounds',{windowId})).bounds.windowState).toBe('minimized');
     const visibility=await a.evaluate(()=>document.visibilityState);
     console.log('First tab visibility',visibility,'Second app tabs closed');
-    const due = new Date(Date.now()+8000).toISOString();
+    const due = new Date(tick - 6000).toISOString();
     const insert=await client.from('calendar_events').insert({
       user_id:account.id, title:'Private task text must never appear', event_type:'other',source_entity_type:'task',
       is_all_day:false, timezone:'UTC', reminder_enabled:true, reminder_minutes:0, priority:1,
       start_at:due,client_operation_id:crypto.randomUUID(),
     });
     expect(insert.error?.code).toBeUndefined();
-    console.log('Waiting for scheduled task at',due);
-    await expect.poll(async ()=>{
-      const results=await Promise.all([first,second].map(async context=>{
-        const worker = context.serviceWorkers().find(w=>w.url().includes('/sw.js'));
-        if (!worker) return [];
-        return worker.evaluate(async ()=>{
-          const reg = (globalThis as unknown as {registration:ServiceWorkerRegistration}).registration;
-          return (await reg.getNotifications()).map(n=>[n.title,n.body,n.tag]);
-        }).catch(()=>[]);
-      }));
-      return results;
-    },{timeout:125000,intervals:[2000,4000,5000]}).toEqual(Array.from({length:2},()=>[
-      ['Study Buddy Hub','You have a study reminder. Open your planner.','study-buddy-reminder'],
-    ]));
+    console.log('Waiting for scheduled task at',due,'idle before the scheduler minute',(tick-Date.now())/1000,'s');
+    const times = await Promise.all(logs.map(log => log.expectAlert({
+      title:'Study Buddy Hub', body:'You have a study reminder. Open your planner.', tag:'study-buddy-reminder',
+    }, 125000)));
+    times.forEach((time, i) => console.log(['First browser, ' + background,'Second browser, app tabs closed'][i], time));
+    await until(tick + 65000); // The following minute must not send it again.
+    expect(logs.map(log => log.displayed().length)).toEqual([1, 1]);
     expect(second.pages().some(p=>p.url().startsWith(baseURL!))).toBe(false);
     expect((await session.send('Browser.getWindowBounds',{windowId})).bounds.windowState).toBe('minimized');
     console.log('Real scheduled reminders on both workers. First window minimized, page visibility',visibility,'second closed.');

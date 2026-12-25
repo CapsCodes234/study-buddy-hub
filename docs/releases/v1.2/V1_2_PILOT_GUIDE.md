@@ -35,7 +35,7 @@ Choose **Plan revision** on an outcome or **Add task** in Planner. Set the day, 
 
 1. Open **Planner → Reminders**. Choose categories and your time zone. Save any quiet hours. These skip reminders, including overnight. All-day items use 9 am in that zone, minus your lead time.
 2. Choose a device name. Tap **Connect this device**, allow notifications and turn on reminders. The account switch controls all connected devices. **Send test** can alert during quiet hours. Check whether a notification actually appears.
-3. If nothing arrives, check browser and OS permission, Do Not Disturb or Focus, battery restrictions and your connection. Open the installed app again, check the device list and reconnect if necessary. Wait a minute before another test. Your planner works with notifications off.
+3. Clear old reminders from your notification list. A new one replaces an old one quietly. If nothing arrives, check browser and OS permission, Do Not Disturb or Focus, battery restrictions and your connection. Open the installed app again, check the device list and reconnect if necessary. Wait a minute before another test. Your planner works with notifications off.
 4. Switch off to pause everywhere or disconnect one device. Sign out before sharing a device. A private alert asks you to open the planner. Keep your own record of important exam dates.
 
 ## Save and return
