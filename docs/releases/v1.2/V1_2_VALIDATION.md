@@ -19,3 +19,32 @@ Two cases required a fresh run before candidate acceptance. After PDF review, th
 ## Corrected journeys and first connection
 
 23 December 2026 UTC. The updated QA production build passed all three targeted browser journeys in 2.8 minutes. Import opened Functions, closed Graphs, preserved the formula and skipped the replay. Real Edge renewal and the two-profile scheduler run passed. One window was minimized but the page still reported visible. All Study Buddy tabs were closed in the second running browser. Cron succeeded with HTTP 200. Device connection now waits for service worker readiness before enabling the permission gesture. An additional QA test delayed readiness explicitly and checked permission denial, unsupported mode, preference failure and recovery. It passed. Targeted ESLint was clean. The original seven passes and the corrected reruns cover all nine cases. No QA users, devices or delivery rows remained. Production acceptance and physical-device checks are separate.
+
+## Hosted preview and production
+
+23 December 2026 UTC. The preview of `5b0b3de` passed the import, student and workspace journeys, the immediate and scheduled reminders, the app worker with its 67 saved files and the public pages at six widths. After the normal merge, production `7d8c451` passed the import journey, the immediate reminder, the tablet journey and the planner in two browsers. A real cached v1.1.0 browser kept typed text when the update was cancelled and moved to v1.2.0 after confirmation.
+
+The scheduled reminder didn't pass on production. At 13:03 and 13:08 the push service accepted both messages, but the test saw no alert. At 13:53, 16 seconds after leaving the app, it saw one of two. At 13:58, after 48 seconds, it saw both. The stable release was held back. All synthetic records were removed, and the contents of the 33 original tables matched the digests taken before the migration.
+
+## Reminder corrections
+
+25 December 2026 UTC. [Study reminders](V1_2_NOTIFICATION_ARCHITECTURE.md) explains the causes. The checks were these.
+
+Production `7d8c451`, before the corrections:
+
+- 19:50, minimized. Both browsers displayed the scheduled alert, 2.2 and 2.3 seconds after the scheduler minute. The test then failed because the device list didn't load after a page reload.
+- 20:06, minimized. Passed in full. One alert appeared only after 11.4 seconds, because the browser waited 10.8 seconds for the icon.
+- Minimized and frozen, in the same two runs. Failed both times before a reminder was due, once at sign-in and once while the app was still downloading.
+
+Corrected application, commit `6ea78d5`:
+
+- [CI](https://github.com/CapsCodes234/study-buddy-hub/actions/runs/51844185717) passed the clean install, both audits, the catalogue, 262 unit tests in 33 files and the build. Lint reported no errors and the 16 known warnings. A new worker test fails on the old worker, because the alert asked for a download. Six new tests with the real sign-in library cover an offline start, an outage, a sign-out in another tab, a rejected sign-in and another account.
+- The built app was also run locally with the production headers and stalled icon downloads. In three runs the alert appeared after 0.22 to 0.28 seconds without an icon request. After an offline start with an expired sign-in, the device stayed connected for the whole 100-second check. The old build disconnected it after 43 seconds.
+- Preview `dpl_6hJAgnBdXCyvcSKrw3R6uNSSTNCa`, immediate. Passed. The alert appeared 0.26 seconds after the message arrived.
+- Preview, minimized. Passed in full. Both alerts appeared 1.1 seconds after the scheduler minute. The same connection had just needed 19 seconds to download that icon for the app.
+- Preview, minimized and frozen. The first attempt lost its connection while the second browser was being connected, before a reminder was due. The next attempt passed in full, with alerts 0.9 and 1.5 seconds after the scheduler minute and 16 seconds after leaving the app. This is the case that showed one of two alerts on 23 December.
+- Preview, offline start with an expired sign-in. The device stayed connected for the whole check.
+
+The failures before or after a reminder point to this computer's internet connection. In the 20:06 run and on the preview, the browser logged failed or very slow requests while a separate monitor lost pings to both hosting providers. The 19:50 run had no such log. The server had answered its last requests with 200, so the connection is the likely cause there, not a proven one. On this day, no alert was missed or repeated in any run that got as far as a reminder.
+
+Every run ended with a check in the database that no synthetic account, device or delivery was left. One account stayed for eight minutes after a dropped connection stopped its cleanup. It was removed with the same identity checks, and the cleanup now repeats a request that got no answer.

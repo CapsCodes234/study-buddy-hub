@@ -1,5 +1,9 @@
 # v1.2 engineering log
 
+25 December 2026 UTC. Found why scheduled alerts were late or reported missing. The worker waited for an icon download, and the test's own polling could hide an alert that was on screen. Corrected both, along with a third defect that disconnected reminders when the app was opened offline. [Evidence](V1_2_NOTIFICATION_ARCHITECTURE.md), [checks](V1_2_VALIDATION.md) and [release report](V1_2_RELEASE_REPORT.md). No database, function or configuration change.
+
+23 December 2026, 13:58 UTC. PR #7 merged after CI and preview acceptance. Production serves v1.2.0 at 7d8c451 with 21 migrations. All production journeys passed except scheduled reminders, which appeared in some runs and not in others. Stable release held back.
+
 23 December 2026 UTC. All local browser cases now have passing evidence. Added first-connection readiness feedback and a delayed worker test. [Validation](V1_2_VALIDATION.md) records the initial failures and reruns. The hosted dry run listed only the expected four migrations. Use the [deployment and recovery procedure](V1_2_OPERATIONS.md) for integration after CI.
 
 22 December, 17:18 UTC. Repeated measurements traced most import time to recursive hierarchy validation. [The isolated comparison](V1_2_PERFORMANCE.md) records the SQL and browser evidence. QA advanced separately from 20 to 21 after rollback checks, with all 134 assertions green. Development and production remain at 17. The local development server now excludes private QA files from serving and watching. HTTP 403 verified for the private record. Vercel Hobby active. The Supabase dashboard required authentication and the organization CLI did not establish billing or quota. Hosted activation remains gated. No candidate acceptance or release yet.
