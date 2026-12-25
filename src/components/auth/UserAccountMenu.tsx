@@ -77,52 +77,51 @@ export function UserAccountMenu() {
         <Button
           variant="ghost"
           size="icon"
-          className="h-9 w-9 rounded-full"
+          className="group rounded-full hover:bg-transparent active:bg-transparent"
           aria-label="Open account menu"
         >
           <span aria-hidden="true" data-initials={account.initials}
-            className="grid size-8 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary before:content-[attr(data-initials)]" />
+            className="grid size-8 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary before:content-[attr(data-initials)] group-hover:bg-primary/20 group-data-[state=open]:bg-primary/20" />
         </Button>
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent align="end" className="w-64">
-        <DropdownMenuLabel className="font-normal">
-          <div className="flex items-center gap-3">
-            <Avatar className="h-9 w-9">
-              <AvatarFallback className="bg-primary/10 text-xs font-semibold text-primary">
-                {account.initials}
-              </AvatarFallback>
-            </Avatar>
-
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-foreground">
-                {account.displayName}
-              </p>
-              <p className="truncate text-xs text-muted-foreground">
-                {account.email}
-              </p>
-            </div>
+      <DropdownMenuContent align="end" className="w-72 max-w-[calc(100vw-1.5rem)]">
+        <DropdownMenuLabel className="flex items-center gap-3 py-2.5 font-normal">
+          <Avatar className="size-10" aria-hidden>
+            <AvatarFallback className="bg-primary/10 text-sm font-semibold text-primary">
+              {account.initials}
+            </AvatarFallback>
+          </Avatar>
+          <div className="min-w-0 leading-snug">
+            <p className="truncate text-sm font-semibold text-foreground" title={account.displayName}>
+              {account.displayName}
+            </p>
+            <p className="truncate text-xs text-muted-foreground" title={account.email}>
+              {account.email}
+            </p>
           </div>
         </DropdownMenuLabel>
 
         <DropdownMenuSeparator />
 
         <DropdownMenuItem onSelect={() => navigate('/settings')}>
-          <Settings className="mr-2 h-4 w-4" />
+          <Settings aria-hidden className="text-muted-foreground" />
           Settings
         </DropdownMenuItem>
+
+        <DropdownMenuSeparator />
 
         <DropdownMenuItem
           disabled={signingOut}
           onSelect={() => {
             void handleSignOut();
           }}
-          className="text-destructive focus:text-destructive"
+          className="text-destructive focus:bg-destructive/10 focus:text-destructive"
         >
           {signingOut ? (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            <Loader2 aria-hidden className="animate-spin" />
           ) : (
-            <LogOut className="mr-2 h-4 w-4" />
+            <LogOut aria-hidden />
           )}
           {signingOut ? 'Signing out…' : 'Sign out'}
         </DropdownMenuItem>

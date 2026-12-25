@@ -34,13 +34,14 @@
   overflow-wrap: anywhere;
 }
 
-:is(input, select, textarea, a, button, [tabindex], [id]) {
-  scroll-margin-top: 8rem;
+/* Header.tsx measures itself, so focus and jumps stop below it at every width and zoom level. */
+html {
+  scroll-padding-top: calc(var(--header-height, 7rem) + 1rem);
 }
 
-:focus-visible {
-  outline: 2px solid hsl(var(--ring));
-  outline-offset: 3px;
+/* Edge adds its own eye button, which would sit under the one in PasswordInput. */
+input::-ms-reveal, input::-ms-clear {
+  display: none;
 }
 
 input[type='time'], input[type='date'] {
@@ -91,11 +92,8 @@ html.reduce-motion {
   overscroll-behavior: contain;
   scroll-padding-block: 1rem 3rem;
 }
-[role="dialog"] :is(input,textarea,select,button) {
-  scroll-margin-top: 1rem;
-}
 @media (pointer: coarse) {
-  :is(main,header,[role="dialog"],[role="menu"]) :is(button,select,input:not([type="checkbox"],[type="radio"]),[role="menuitem"],summary) {
+  :is(main,header,[role="dialog"],[role="menu"],[data-sonner-toast]) :is(button,select,input:not([type="checkbox"],[type="radio"]),[role="menuitem"],summary) {
     min-height: 44px;
   }
   :is(main,header,[role="dialog"]) :is(input,textarea,select) {
@@ -144,6 +142,8 @@ html.reduce-motion {
     /* Destructive - Clear red for warnings/errors */
     --destructive: 0 72% 44%;
     --destructive-foreground: 0 0% 100%;
+    /* Red text on a surface. The button fill above is too dark for this in the dark theme. */
+    --destructive-text: 0 72% 42%;
 
     /* Borders and inputs */
     --border: 220 13% 87%;
@@ -232,6 +232,7 @@ html.reduce-motion {
     /* Destructive */
     --destructive: 0 63% 45%;
     --destructive-foreground: 0 0% 100%;
+    --destructive-text: 0 90% 72%;
 
     /* Borders and inputs */
     --border: 217 33% 18%;
@@ -298,23 +299,30 @@ html.reduce-motion {
     line-height: 1.3;
   }
 
+  /* Item headings must never outgrow .section-title (18px) or .page-title above them. */
   h1 {
-    @apply text-3xl md:text-4xl;
+    @apply text-2xl sm:text-3xl;
   }
 
   h2 {
-    @apply text-2xl md:text-3xl;
+    @apply text-lg;
   }
 
-  h3 {
-    @apply text-xl md:text-2xl;
+  h3, h4 {
+    @apply text-base;
   }
 
   code, pre {
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
   }
 
-  /* Improve focus visibility for keyboard users */
+  /* The default focus ring. It has no specificity, so a component that draws its own
+     indicator can switch it off with outline-none instead of showing two. */
+  :where(:focus-visible) {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+
   :focus:not(:focus-visible) {
     outline: none;
   }

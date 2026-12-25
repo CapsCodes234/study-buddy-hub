@@ -11,8 +11,9 @@
   box-shadow: 0 1px 0 hsl(var(--border) / 0.25);
 }
 
-.landing-section {
-  scroll-margin-top: 5rem;
+/* This page has its own shorter header. See scroll-padding-top in index.css. */
+html:has(.landing-page) {
+  --header-height: 4rem;
 }
 
 .landing-hero {
