@@ -1,3 +1,4 @@
+import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import type { Tables } from '@/integrations/supabase/types';
 
@@ -180,10 +181,18 @@ export async function testDevice(owner: string, id: string) {
   return result;
 }
 
+// An expired sign-in that can't be refreshed offline is reported as no session, but it stays saved.
+// That is not a sign-out, so keep the student's consent until the server can answer.
+async function signInUnverified(owner: string) {
+  const {data: {session}, error} = await supabase.auth.getSession();
+  return session?.user.id === owner || isAuthRetryableFetchError(error);
+}
+
 // Run on auth transitions and browser renewal, never from a timer or a service-worker session.
 export async function reconcileDevice(owner?: string) {
   const local = await readBinding();
   if (!local) return;
+  if (!owner && await signInUnverified(local.owner)) return;
   if (local.owner !== owner) return forget(local);
   if (permission() !== 'granted') return removeDevice(owner, local.id);
   const worker = await registration();
