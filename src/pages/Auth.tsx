@@ -1,6 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { useAuth } from "@/features/auth/useAuth";
 import { authFailure, privateDestination } from "@/features/auth/authNavigation";
 
@@ -84,7 +87,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
                 >
                   Display name
                 </label>
-                <input
+                <Input
                   id="display-name"
                   name="displayName"
                   type="text"
@@ -92,7 +95,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
                   maxLength={80}
                   value={displayName}
                   onChange={(event) => setDisplayName(event.target.value)}
-                  className="h-11 w-full rounded-md border bg-background px-3 text-sm outline-none ring-offset-background transition focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  className="h-11"
                   placeholder="Your name"
                 />
               </div>
@@ -105,7 +108,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
               >
                 Email
               </label>
-              <input
+              <Input
                 id="email"
                 name="email"
                 type="email"
@@ -113,7 +116,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
                 required
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                className="h-11 w-full rounded-md border bg-background px-3 text-sm outline-none ring-offset-background transition focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="h-11"
                 placeholder="you@example.com"
               />
             </div>
@@ -125,20 +128,29 @@ export default function AuthPage({ mode }: AuthPageProps) {
               >
                 Password
               </label>
-              <input
+              <PasswordInput
                 id="password"
                 name="password"
-                type="password"
                 autoComplete={isSignUp ? "new-password" : "current-password"}
                 required
                 minLength={isSignUp ? 8 : 1}
                 maxLength={isSignUp ? 128 : undefined}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                className="h-11 w-full rounded-md border bg-background px-3 text-sm outline-none ring-offset-background transition focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                placeholder={isSignUp ? "At least 8 characters" : "Your password"}
+                aria-describedby={isSignUp ? "password-hint" : undefined}
               />
-              {!isSignUp && <Link className="inline-block text-sm font-medium text-primary hover:underline" to="/reset-password">Forgot password?</Link>}
+              {isSignUp ? (
+                <p id="password-hint" className="text-xs text-muted-foreground">
+                  Use at least 8 characters.
+                </p>
+              ) : (
+                <Link
+                  className="inline-flex min-h-8 items-center text-sm font-medium text-primary underline-offset-4 hover:underline"
+                  to="/reset-password"
+                >
+                  Forgot password?
+                </Link>
+              )}
             </div>
 
             {errorMessage ? (
@@ -159,11 +171,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
               </p>
             ) : null}
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="inline-flex h-11 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
-            >
+            <Button type="submit" disabled={submitting} className="h-11 w-full">
               {submitting
                 ? isSignUp
                   ? "Creating account…"
@@ -171,7 +179,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
                 : isSignUp
                   ? "Create account"
                   : "Sign in"}
-            </button>
+            </Button>
           </form>
 
           <p className="mt-6 text-center text-sm text-muted-foreground">
