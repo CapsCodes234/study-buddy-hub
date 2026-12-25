@@ -22,7 +22,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test:smoke": "playwright test -c playwright.smoke.config.ts",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "backup": "node scripts/backup.mjs"
   },
   "dependencies": {
     "@radix-ui/react-accordion": "^1.2.11",
