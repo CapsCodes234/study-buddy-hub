@@ -156,7 +156,7 @@ export function ReminderSettings({owner}: {owner: string}) {
 
   return <section id="reminders" tabIndex={-1} className="panel min-w-0 space-y-3">
     <h2 className="section-title flex items-center gap-2"><Bell className="size-5" aria-hidden />Study reminders</h2>
-    <p className={hint}>Get a private reminder to open your planner, even when the app is closed. The notification hides your subjects, titles and notes. Delivery depends on your browser, connection and device settings.</p>
+    <p className={hint}>Get a private reminder to open your planner, even when the app is closed. The notification hides your subjects, titles and notes, so reminders due together look the same. Your planner lists them all. Delivery depends on your browser, connection and device settings.</p>
     <Installation />
     {prefsQuery.isPending && <p role="status">Loading reminders…</p>}
     {prefsQuery.isError && <Button variant="outline" onClick={()=>void prefsQuery.refetch()}>Retry reminder settings</Button>}
