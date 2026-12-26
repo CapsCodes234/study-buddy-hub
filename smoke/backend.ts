@@ -2,13 +2,21 @@
  * An in-memory stand-in for the Supabase endpoints the app calls.
  *
  * Every request to `api` is answered inside the browser context, so these tests
- * need no account, key, database or network. They check what the interface does.
+ * need no account, key or database. They check what the interface does.
  * Row-level security, database functions and real sign-in stay covered by e2e/.
+ *
+ * SBH_SMOKE_SITE points the same tests at a deployed site, to check the exact files students get.
+ * Its requests for study records are answered here too and never reach the hosted project.
  */
 import type { Page, Request, Route } from '@playwright/test';
 import catalogue from '../src/features/subjects/cambridge.json' with { type: 'json' };
 
-export const api = 'http://127.0.0.1:54399';
+const deployed = process.env.SBH_SMOKE_SITE;
+if (deployed && !/^https:\/\/study-buddy-hub(-[a-z0-9-]+-capscodes234s-projects)?\.vercel\.app$/.test(deployed)) {
+  throw Error('SBH_SMOKE_SITE must be the address of a Study Buddy Hub deployment, without a path.');
+}
+export const site = deployed ?? 'http://127.0.0.1:4173';
+export const api = deployed ? 'https://rrvtqzjzzbidkrezqxbr.supabase.co' : 'http://127.0.0.1:54399';
 export const credentials = { email: 'student@example.com', password: 'Fixture-only-1' };
 
 // Rows mirror many tables, so the fixture deliberately leaves their columns open.
@@ -158,14 +166,15 @@ export class Backend {
   }
 
   async attach(page: Page, { signedIn = true } = {}) {
-    // Several real stylesheets and scripts come from the app's own origin. Nothing else may leave the browser.
-    await page.route(url => url.origin === api, route => this.answer(route));
+    // Only the app's own files come from the network. Everything else is answered here or refused.
+    await page.context().route(url => url.origin !== site, route =>
+      new URL(route.request().url()).origin === api ? this.answer(route) : route.abort());
     if (signedIn) await page.addInitScript(([key, value]) => {
       if (!sessionStorage.getItem('fixture-seeded')) {
         localStorage.setItem(key, value);
         sessionStorage.setItem('fixture-seeded', '1');
       }
-    }, ['sb-127-auth-token', JSON.stringify(session())]);
+    }, ['sb-' + new URL(api).hostname.split('.')[0] + '-auth-token', JSON.stringify(session())]);
     return this;
   }
 
