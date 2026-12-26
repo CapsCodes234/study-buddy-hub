@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { useLocation, Link, NavLink } from 'react-router-dom';
 import { BookOpen, CalendarDays, ChevronDown, GraduationCap, LayoutDashboard, Settings } from 'lucide-react';
 import { UserAccountMenu } from '@/components/auth/UserAccountMenu';
@@ -14,11 +14,13 @@ import { cn } from '@/lib/utils';
  */
 function useScrollPadding() {
   const header = useRef<HTMLElement>(null);
-  useEffect(() => {
+  // A layout effect, so that watching ends in the same moment the header leaves the page.
+  useLayoutEffect(() => {
     if (typeof ResizeObserver === 'undefined') return;
+    const element = header.current;
     const { style } = document.documentElement;
-    const observer = new ResizeObserver(() => { style.scrollPaddingTop = `calc(${header.current.offsetHeight}px + 1rem)`; });
-    observer.observe(header.current);
+    const observer = new ResizeObserver(() => { style.scrollPaddingTop = `calc(${element.offsetHeight}px + 1rem)`; });
+    observer.observe(element);
     return () => {
       observer.disconnect();
       style.scrollPaddingTop = '';

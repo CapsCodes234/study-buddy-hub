@@ -136,6 +136,17 @@ test('account menu: mouse, keyboard and focus', async ({ page }) => {
   expect(backend.calls.some(call => call.path === '/auth/v1/logout')).toBe(true);
 });
 
+test('leaving the workspace to change a password, and coming back', async ({ page }) => {
+  await visit(page, '/settings');
+  // The header disappears here. Anything still watching it would raise an uncaught error, which fails the test.
+  await page.getByRole('link', { name: 'Change password' }).click();
+  await expect(page.locator('#new-password')).toBeVisible();
+  await expect(page.locator('header')).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.style.scrollPaddingTop)).toMatch(/calc\(1rem \+ \d+px\)|calc\(\d+px \+ 1rem\)/);
+});
+
 for (const colorScheme of ['light', 'dark'] as const) {
   test('account menu is accessible and stays on screen: ' + colorScheme, async ({ page }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
