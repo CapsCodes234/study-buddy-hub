@@ -13,7 +13,7 @@ import { rateTopic } from '@/features/study/syllabus';
 import { useSave } from '@/features/study/useStudy';
 import { reveal } from '@/lib/reveal';
 import { cn } from '@/lib/utils';
-import type { ConfidenceState } from '@/types/reminders';
+import type { ConfidenceState } from '@/types';
 
 const states = { not_started: 'Not started', in_progress: 'In progress', needs_revision: 'Needs revision', confident: 'Confident' };
 function stateOf(row: Topic): ConfidenceState {

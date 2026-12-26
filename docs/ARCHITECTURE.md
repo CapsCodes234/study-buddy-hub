@@ -25,6 +25,5 @@ Study Buddy Hub is a React and TypeScript single-page app. Vercel serves the bui
 
 - Colours, the heading scale, focus ring and header height come from [theme.css](../src/styles/theme.css) and [index.css](../src/index.css). The ring is in a cascade layer and shows for keyboard users only.
 - Use `PasswordInput` for every password, `StudyDialog` for every form that adds or edits a record, and `reveal()` to bring a section into view.
-- About 19,800 lines of earlier screens under `src` are no longer reachable from the app. They don't ship to students. Remove them in a change of their own.
 
 The documents under `docs/architecture/STUDY_BUDDY_HUB_*` and `docs/implementation` are earlier plans. Where they differ, the migrations, the code and this page are right.
