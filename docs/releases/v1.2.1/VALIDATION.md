@@ -10,8 +10,8 @@ Only made-up records were used. No student account was opened or changed.
 | --- | --- |
 | Types and lint | No type errors. No lint errors and 15 known warnings, one fewer than v1.2.0 |
 | Unit tests | 262 of 262 |
-| [Browser suite](../../OPERATIONS.md#which-checks-run-where) on the production build | 61 of 61, twice in a row |
-| Real sign-in and database, on the isolated local QA stack | 8 of 8 journeys, one of them with a real push service. The 2 scheduled reminder journeys were not repeated |
+| [Browser suite](../../OPERATIONS.md#which-checks-run-where) on the production build | 62 of 62 |
+| Real sign-in and database, on the isolated local QA stack | 11 of 11 journeys, one of them with a real push service. Three are new and cover what this release changed. The 2 scheduled reminder journeys were not repeated here |
 | Database rules | 134 of 134 on the isolated QA database, and again on the restored copy |
 | Update of an installed v1.2.0, on local copies | Worked. Typed text was kept, also in a second tab |
 | Package audit | No known vulnerabilities, development packages included |
