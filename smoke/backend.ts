@@ -12,7 +12,7 @@ import type { Page, Request, Route } from '@playwright/test';
 import catalogue from '../src/features/subjects/cambridge.json' with { type: 'json' };
 
 const deployed = process.env.SBH_SMOKE_SITE;
-if (deployed && !/^https:\/\/study-buddy-hub(-[a-z0-9-]+-capscodes234s-projects)?\.vercel\.app$/.test(deployed)) {
+if (deployed && !/^https:\/\/study-buddy(-hub|(-hub)?-[a-z0-9-]+-capscodes234s-projects)\.vercel\.app$/.test(deployed)) {
   throw Error('SBH_SMOKE_SITE must be the address of a Study Buddy Hub deployment, without a path.');
 }
 export const site = deployed ?? 'http://127.0.0.1:4173';
