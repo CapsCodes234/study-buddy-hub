@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Download, UserRound } from 'lucide-react';
 import { useAuth } from '@/features/auth/useAuth';
 import { dateKey, type Workspace } from '@/features/study/model';
+import { reveal } from '@/lib/reveal';
 import { useTheme } from '@/components/ui/ThemeProvider';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -63,9 +64,9 @@ function exportRecords({subjects,data}: Workspace) {
 }
 
 export default function Settings(props: Workspace) {
-  const {hash} = useLocation();
+  const {hash, key} = useLocation();
   const {user} = useAuth();
-  useEffect(() => {if (hash === '#subjects' || hash === '#reminders') document.getElementById(hash.slice(1))?.focus();}, [hash]);
+  useEffect(() => {if (hash === '#subjects' || hash === '#reminders') reveal(document.getElementById(hash.slice(1)));}, [hash, key]);
   return <>
     <h1 className="page-title">Settings</h1>
     <div className="grid items-start gap-6 lg:grid-cols-2">

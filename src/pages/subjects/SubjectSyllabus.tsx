@@ -1,8 +1,8 @@
 import { byChapter, filterStage, outcomeWindow, stageName, stagesIn, unclassified } from '@/features/study/stages';
 import { StageFilter } from '@/components/study/StageFilter';
-import { useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { CalendarDays, ChevronDown, FileUp, NotebookPen, Pencil, Plus } from 'lucide-react';
+import { ArrowDown, CalendarDays, ChevronDown, FileUp, NotebookPen, Pencil, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ConfidenceBar } from '@/components/study/Summary';
@@ -11,6 +11,7 @@ import { TopicDialog, type TopicAction } from '@/components/study/TopicDialog';
 import { displayDate, normalize, stageOf, type SubjectWorkspace, type Topic } from '@/features/study/model';
 import { rateTopic } from '@/features/study/syllabus';
 import { useSave } from '@/features/study/useStudy';
+import { reveal } from '@/lib/reveal';
 import { cn } from '@/lib/utils';
 import type { ConfidenceState } from '@/types/reminders';
 
@@ -21,9 +22,43 @@ function stateOf(row: Topic): ConfidenceState {
 function Options() {
   return <>{Object.entries(states).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</>;
 }
-function Outcome({ row, focus, edit }: {row: Topic; focus: boolean; edit: (action: TopicAction) => void}) {
+/**
+ * Shows a rating as soon as it is chosen. If the student changes it again while the first choice is
+ * being saved, only the newest one is sent next. A failed save returns to the stored rating.
+ */
+function useRating(row: Topic) {
   const { save, busy, error } = useSave(row.node.user_id);
-  return <li id={row.id} tabIndex={-1} className={cn('scroll-mt-32 space-y-3 rounded-md px-2 py-4', focus && 'bg-secondary')}>
+  const [choice, setChoice] = useState<ConfidenceState | null>(null);
+  const next = useRef<ConfidenceState | null>(null);
+  const saving = useRef(false);
+  useEffect(() => { if (!saving.current) setChoice(null); }, [row.progress]);
+
+  async function rate(state: ConfidenceState) {
+    setChoice(state);
+    next.current = state;
+    if (saving.current) return;
+    saving.current = true;
+    let { progress } = row;
+    let saved = true;
+    while (saved && next.current) {
+      const sending = next.current;
+      next.current = null;
+      saved = await save(['progress'], async () => { progress = await rateTopic({ ...row, progress }, sending); });
+    }
+    saving.current = false;
+    next.current = null;
+    if (!saved) setChoice(null);
+  }
+  return { rate, state: choice ?? stateOf(row), busy, error };
+}
+
+const dots: Record<ConfidenceState, string> = {
+  not_started: 'bg-muted-foreground', in_progress: 'bg-status-amber', needs_revision: 'bg-status-red', confident: 'bg-status-green',
+};
+
+function Outcome({ row, focus, edit }: {row: Topic; focus: boolean; edit: (action: TopicAction) => void}) {
+  const { rate, state, busy, error } = useRating(row);
+  return <li id={row.id} tabIndex={-1} className={cn('space-y-3 rounded-md px-2 py-4', focus && 'bg-secondary')}>
     <div className="flex items-start justify-between gap-2">
       <div className="min-w-0">
         {stageOf(row.node) && <span className="text-xs font-semibold text-muted-foreground">{stageOf(row.node)}</span>}
@@ -33,13 +68,10 @@ function Outcome({ row, focus, edit }: {row: Topic; focus: boolean; edit: (actio
         onClick={() => edit({kind: 'edit', topic: row})}><Pencil /></Button>
     </div>
     <div className="flex flex-wrap items-center gap-2">
-      <span aria-hidden className={cn('size-2.5 rounded-full', row.status === 'Green' ? 'bg-status-green' :
-        row.status === 'Red' ? 'bg-status-red' : row.status === 'Amber' ? 'bg-status-amber' : 'bg-muted-foreground')} />
-      <select aria-label={'Confidence for ' + row.bulletText} className="control !w-auto max-w-full" disabled={busy}
-        value={stateOf(row)} onChange={e => {
-          const next = e.target.value as ConfidenceState;
-          void save(['progress'], () => rateTopic(row, next));
-        }}><Options /></select>
+      <span aria-hidden className={cn('size-2.5 rounded-full', dots[state])} />
+      {/* Never disabled while saving: that would throw a keyboard user back to the top of the page. */}
+      <select aria-label={'Confidence for ' + row.bulletText} className="control !w-auto max-w-full"
+        value={state} onChange={e => void rate(e.target.value as ConfidenceState)}><Options /></select>
       <Button variant="ghost" size="sm" onClick={() => edit({kind: 'note', topic: row})}>
         <NotebookPen />{row.note ? 'Edit note' : 'Add note'}
       </Button>
@@ -80,12 +112,6 @@ function OutcomeGroups({ rows, highlight, edit }: {
   </div>;
 }
 
-function reveal(element?: HTMLElement | null) {
-  if (!element) return;
-  element.focus({ preventScroll: true });
-  element.scrollIntoView?.({ block: 'start', behavior: 'auto' });
-}
-
 export default function SubjectSyllabus(props: SubjectWorkspace) {
   const { subject, data, topics } = props;
   const [params, setParams] = useSearchParams();
@@ -101,7 +127,8 @@ export default function SubjectSyllabus(props: SubjectWorkspace) {
   const stage = target ? (stageOf(target.node) ? stageName(stageOf(target.node)) : '') :
     (requestedStage && stagesIn(list).includes(requestedStage) ? requestedStage : '');
   const scoped = useMemo(() => filterStage(list, stage), [list, stage]);
-  const term = normalize(search);
+  // Typed letters show at once. The list follows when the browser has time for it.
+  const term = normalize(useDeferredValue(search));
   const visible = useMemo(() => scoped.filter(t => target || ((!status || stateOf(t) === status) &&
     (!term || normalize([t.mainTopic,t.subtopic,t.outcomeNumber,t.bulletText,t.comment].join(' ')).includes(term)))),
     [scoped,term,status,target]);
@@ -112,8 +139,14 @@ export default function SubjectSyllabus(props: SubjectWorkspace) {
   const window = outcomeWindow(groups.get(active) ?? [], highlight, Number.parseInt(params.get('page'), 10) || 0);
   const firstChapter = Math.max(0, Math.floor(chapters.indexOf(active) / 12) * 12);
   const defaultLevel = stage === unclassified ? '' : stage;
-  const [revealChapter, setRevealChapter] = useState('');
+  const awaiting = useRef<string | null>(null);
+  const stepping = useRef(false);
 
+  // A link to one outcome shows it whatever the filters were. They're cleared once, not hidden while the
+  // link is open, because letters typed before the address changes would be lost.
+  useLayoutEffect(() => {
+    if (highlight) { setSearch(''); setStatus(''); }
+  }, [highlight]);
   useEffect(() => {
     if (highlight) {
       const outcome = document.getElementById(highlight);
@@ -122,20 +155,26 @@ export default function SubjectSyllabus(props: SubjectWorkspace) {
       reveal(outcome);
     }
   }, [highlight]);
-  useEffect(() => {
-    if (revealChapter) {
-      reveal(document.getElementById('chapter-' + revealChapter));
-      setRevealChapter('');
-    }
-  }, [revealChapter]);
+  // The router renders a new address in a transition, some time after navigate() returns. Until that
+  // render is on the page, the old chapter is still open and a chapter from another page of the list
+  // doesn't exist. So wait for the exact address that was asked for, whichever render brings it.
+  useLayoutEffect(() => {
+    if (awaiting.current === null || awaiting.current !== params.toString()) return;
+    awaiting.current = null;
+    reveal(document.getElementById('chapter-' + active));
+  });
 
   function navigate(chapter = '', page = 0, nextStage = stage, replace = false) {
     const query = new URLSearchParams();
     if (nextStage) query.set('stage', nextStage);
     if (chapter) query.set('chapter', chapter);
     if (page) query.set('page', String(page));
-    setParams(query, { replace, preventScrollReset: true });
-    if (chapter && chapter !== 'closed') setRevealChapter(chapter);
+    const address = query.toString();
+    const opening = !!chapter && chapter !== 'closed';
+    if (opening && address === params.toString()) return reveal(document.getElementById('chapter-' + active));
+    awaiting.current = opening ? address : null;
+    // Typing in the search box asks for the same address with every key.
+    if (address !== params.toString()) setParams(query, { replace, preventScrollReset: true });
   }
 
   return <>
@@ -151,43 +190,59 @@ export default function SubjectSyllabus(props: SubjectWorkspace) {
       <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">Use the syllabus for your exam year. Add a chapter and what you want to learn, or review a CSV or searchable PDF. There’s no preloaded official syllabus.</p>
     </section> : <>
       <div className="panel space-y-4">
-        <div className="grid items-end gap-3 sm:grid-cols-2">
-          <StageFilter rows={list} value={stage} onChange={value => navigate('', 0, value)} />
-          <p className="text-sm font-medium">{stage || 'All content'} · {scoped.length} of {list.length} outcomes</p>
-        </div>
         <ConfidenceBar topics={scoped} />
-        <div className="grid gap-3 sm:grid-cols-[1fr_12rem]">
-          <Input aria-label="Search syllabus" type="search" placeholder="Search topics, outcomes or notes" value={target ? '' : search}
-            onChange={e => { setSearch(e.target.value); if (target) setStatus(''); navigate('', 0, stage, true); }} />
-          <select aria-label="Filter by confidence" className="control" value={target ? '' : status}
-            onChange={e => { setStatus(e.target.value); if (target) setSearch(''); navigate('', 0, stage, true); }}>
-            <option value="">All ratings</option><Options />
-          </select>
+        <div className="flex flex-wrap items-end gap-3 [&>.field]:min-w-0 [&>.field]:flex-1 [&>.field]:basis-32 lg:[&>.field]:max-w-44">
+          <Input aria-label="Search syllabus" type="search" placeholder="Search topics, outcomes or notes" className="basis-full lg:flex-1 lg:basis-0"
+            value={search} onChange={e => { setSearch(e.target.value); navigate('', 0, stage, true); }} />
+          <StageFilter rows={list} value={stage} onChange={value => navigate('', 0, value)} />
+          <label className="field">Confidence
+            <select aria-label="Filter by confidence" className="control" value={status}
+              onChange={e => { setStatus(e.target.value); navigate('', 0, stage, true); }}>
+              <option value="">All ratings</option><Options />
+            </select>
+          </label>
         </div>
-        <label className="field">Jump to topic
-          <select className="control" value={active} disabled={!chapters.length} onChange={e => navigate(e.target.value || 'closed')}>
-            <option value="">Choose a topic</option>
-            {chapters.map((key,index) => <option key={key} value={key}>
-              {index+1}. {groups.get(key)[0].mainTopic} ({groups.get(key).length})
-            </option>)}
-          </select>
-        </label>
-        <div className="action-row text-sm text-muted-foreground">
-          <p role="status">{visible.length} matching outcomes across {groups.size} {groups.size === 1 ? 'topic' : 'topics'}</p>
-          {(!target && (search || status)) && <Button variant="ghost" size="sm" onClick={() => {
+        <div className="flex items-end gap-2">
+          <label className="field flex-1">Jump to topic
+            <select className="control" value={active} disabled={!chapters.length}
+              // Arrow keys change a closed list one step at a time. Open each topic, but leave focus here until the student is done.
+              onKeyDown={e => { stepping.current = !['Enter', ' '].includes(e.key); }}
+              onPointerDown={() => { stepping.current = false; }}
+              onChange={e => {
+                navigate(e.target.value || 'closed');
+                if (stepping.current) awaiting.current = null;
+              }}>
+              <option value="">Choose a topic</option>
+              {chapters.map((key,index) => <option key={key} value={key}>
+                {index+1}. {groups.get(key)[0].mainTopic} ({groups.get(key).length})
+              </option>)}
+            </select>
+          </label>
+          <Button variant="outline" disabled={!active} aria-label="Go to the open topic" onClick={() => navigate(active, window.page)}>
+            <ArrowDown aria-hidden />Go</Button>
+        </div>
+        <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-3 text-sm text-muted-foreground">
+          <p role="status">{visible.length === list.length ? list.length + ' outcomes' :
+            visible.length + ' of ' + list.length + ' outcomes'} in {groups.size} {groups.size === 1 ? 'topic' : 'topics'}</p>
+          {(search || status) && <Button variant="ghost" size="sm" onClick={() => {
             setSearch(''); setStatus(''); navigate('', 0, stage, true);
           }}>Clear filters</Button>}
         </div>
       </div>
+      {!chapters.length && <section className="panel space-y-2">
+        <h3 className="font-semibold">No outcomes match</h3>
+        <p className="text-sm text-muted-foreground">Try a shorter search, or choose all ratings and all content.</p>
+      </section>}
       {chapters.slice(firstChapter, firstChapter + 12).map(id => {
         const rows = groups.get(id);
         const first = rows[0];
-        const current = data.deadlines.find(d => d.custom_syllabus_node_id === id);
+        const deadlines = data.deadlines.filter(d => d.custom_syllabus_node_id === id);
+        const current = deadlines.find(d => d.status === 'planned') ?? deadlines[deadlines.length - 1];
         const open = active === id;
         return <section key={id} className={cn('panel', open && 'border-primary/40')}>
           <div className="action-row">
             <h3 className="min-w-0 flex-1 basis-48">
-              <button id={'chapter-' + id} className="flex min-h-11 w-full scroll-mt-32 items-center gap-2 text-left font-semibold"
+              <button id={'chapter-' + id} className="flex min-h-11 w-full items-center gap-2 text-left font-semibold"
                 aria-expanded={open} onClick={() => navigate(open ? 'closed' : id)}>
                 <ChevronDown aria-hidden className={cn('size-4 shrink-0 motion-safe:transition-transform', !open && '-rotate-90')} />
                 <span className="min-w-0 break-words">{first.mainTopic}</span>

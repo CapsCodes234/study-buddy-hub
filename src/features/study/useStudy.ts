@@ -34,7 +34,7 @@ function queries(user: string, signal: AbortSignal) {
     components: () => readPages((start, end) => supabase.from('custom_components').select('*')
       .eq('user_id', user).is('deleted_at', null).order('display_order').order('id').range(start, end).abortSignal(signal)),
     deadlines: () => readPages((start, end) => supabase.from('chapter_deadlines').select('*')
-      .eq('user_id', user).is('deleted_at', null).eq('status', 'planned').order('due_at').order('id')
+      .eq('user_id', user).is('deleted_at', null).in('status', ['planned', 'completed']).order('due_at').order('id')
       .range(start, end).abortSignal(signal)),
     events: () => readPages((start, end) => supabase.from('calendar_events').select('*')
       .eq('user_id', user).is('deleted_at', null).order('start_at').order('id').range(start, end).abortSignal(signal)),

@@ -42,12 +42,12 @@ test('responsive layouts, custom subject lifecycle and keyboard navigation',asyn
     await p.locator('#email').fill(account.email);
     await p.locator('#password').fill(account.password);
     await p.locator('button[type=submit]').click();
-    await button('Get Started').click({timeout:30000});
+    await button('Get started').click({timeout:30000});
     await p.setViewportSize({width:320,height:800});
     await p.getByRole('tab',{name:'Custom subject',exact:true}).click();
     await p.locator('#custom-name').fill('Test Literature');
     await p.locator('#custom-qualification').fill('AS Level');
-    await button('Add Custom Subject').click();
+    await button('Add custom subject').click();
     await expect(p.getByRole('heading',{name:'Planner',exact:true})).toBeVisible();
     await widths(p,'planner');
     await link('Dashboard').click();

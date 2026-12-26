@@ -32,7 +32,7 @@ export function CustomSubjectForm({
   onSubmit,
   isSubmitting,
   onCancel,
-  submitButtonText = 'Add Custom Subject',
+  submitButtonText = 'Add custom subject',
 }: CustomSubjectFormProps) {
   const [name, setName] = useState(initial?.name ?? '');
   const [code, setCode] = useState(initial?.code ?? '');
@@ -68,7 +68,7 @@ export function CustomSubjectForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div className="space-y-2">
-        <Label htmlFor="custom-name">Subject Name *</Label>
+        <Label htmlFor="custom-name">Subject name</Label>
         <Input
           id="custom-name"
           minLength={2} maxLength={120}
@@ -80,7 +80,7 @@ export function CustomSubjectForm({
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="custom-code">Subject Code (optional)</Label>
+        <Label htmlFor="custom-code">Subject code (optional)</Label>
         <Input
           id="custom-code"
           maxLength={64}

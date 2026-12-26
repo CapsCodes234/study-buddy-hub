@@ -19,9 +19,9 @@ test('registration, prior backup, recovery link and new login', async ({page, re
   try {
     await page.goto('/signup');
     const email = await qa.register(page);
-    await button('Get Started').click();
+    await button('Get started').click();
     await page.getByLabel('Mathematics',{exact:true}).click();
-    await button('Confirm Selection').click();
+    await button('Confirm selection').click();
     await expect(page.getByRole('link',{name:'Open syllabus'})).toBeVisible();
     console.log('Registration and onboarding passed');
     const data = {subjects:[{id:'math',name:'Maths'}],

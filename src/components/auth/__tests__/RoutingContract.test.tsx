@@ -101,7 +101,7 @@ describe("application routing contract", () => {
     renderRoute("/");
 
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Restoring your study session",
+      "Opening Study Buddy Hub",
     );
   });
 

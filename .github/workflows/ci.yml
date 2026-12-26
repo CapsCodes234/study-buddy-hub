@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces the older run. Each commit on main keeps its own result.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   validate:
     runs-on: ubuntu-latest
@@ -31,10 +36,10 @@ jobs:
       - name: Audit runtime dependencies
         run: npm audit --omit=dev --audit-level=high
 
-      - name: Check Cambridge catalogue and generated SQL
+      - name: Check the catalogue, its generated SQL and the backup tool
         run: |
           node scripts/cambridge.mjs --check
-          node --test scripts/cambridge.test.mjs
+          node --test scripts/*.test.mjs
 
       - name: Lint
         run: npm run lint
@@ -47,3 +52,63 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  # The production build in Chrome against an in-memory backend. No account, database or secret.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test in the browser
+        run: npm run test:smoke
+
+  # A new local database for each run, with made-up records only.
+  services:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.x
+
+      - name: Test the reminder function
+        working-directory: supabase/functions/study-reminders
+        run: deno test --allow-all --frozen
+
+      - name: Start a local database
+        run: npm run db:start > /dev/null
+
+      - name: Test the database rules
+        run: |
+          npx supabase db lint --local --schema public,private --level warning --fail-on error
+          npx supabase test db --local

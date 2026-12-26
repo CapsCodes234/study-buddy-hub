@@ -11,8 +11,9 @@
   box-shadow: 0 1px 0 hsl(var(--border) / 0.25);
 }
 
-.landing-section {
-  scroll-margin-top: 5rem;
+/* This page has its own shorter header. */
+html:has(.landing-page) {
+  scroll-padding-top: 5rem;
 }
 
 .landing-hero {
@@ -358,7 +359,7 @@
   .landing-page *::after {
     scroll-behavior: auto !important;
     animation: none !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
     animation-delay: 0ms !important;
   }
 
@@ -375,7 +376,7 @@
 .reduce-motion .landing-page *::after {
   scroll-behavior: auto !important;
   animation: none !important;
-  transition-duration: 0.01ms !important;
+  transition-duration: 0s !important;
   animation-delay: 0ms !important;
 }
 

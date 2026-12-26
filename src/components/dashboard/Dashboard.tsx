@@ -21,18 +21,18 @@ export default function Dashboard({ subjects, topics, data }: Workspace) {
       <Button asChild><Link to="/exams?new=study"><CalendarPlus />Plan a session</Link></Button>
     </div>
     {topics.length || data.attempts.length ?
-      <dl className="grid grid-cols-2 gap-y-5 rounded-xl bg-primary px-5 py-6 text-primary-foreground sm:grid-cols-4 sm:px-7">
+      <dl className="grid grid-cols-2 gap-y-5 rounded-xl bg-primary px-5 py-6 text-primary-foreground dark:border dark:bg-card dark:text-card-foreground sm:grid-cols-4 sm:px-7">
         {[
           ['Outcomes rated', summary.rated + ' / ' + summary.total],
           ['Confident', summary.total ? summary.percent + '%' : '—'],
           ['To revise', summary.review.length],
           ['Mean paper score', summary.average === null ? '—' : summary.average + '%'],
         ].map(([name, value]) => <div key={name} className="min-w-0 sm:border-l sm:border-current/25 sm:pl-6 sm:first:border-0 sm:first:pl-0">
-          <dt className="text-xs sm:text-sm">{name}</dt>
-          <dd className="mt-1 text-2xl font-semibold tabular-nums tracking-tight sm:text-3xl">{value}</dd>
+          <dt className="text-xs dark:text-muted-foreground sm:text-sm">{name}</dt>
+          <dd className="mt-1 text-2xl dark:text-primary font-semibold tabular-nums tracking-tight sm:text-3xl">{value}</dd>
         </div>)}
       </dl> :
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-primary p-6 text-primary-foreground">
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-primary p-6 text-primary-foreground dark:border dark:bg-card dark:text-card-foreground">
         <div className="max-w-xl">
           <h2 className="text-xl font-semibold tracking-tight">Start with your first outcome</h2>
           <p className="mt-2 text-sm leading-relaxed">Add the topics from your syllabus and rate your confidence. You can also log a paper straight away.</p>

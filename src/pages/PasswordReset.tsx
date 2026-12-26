@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PasswordInput } from '@/components/ui/password-input';
 import { AuthLoadingScreen } from '@/components/auth/AuthLoadingScreen';
 import { useAuth } from '@/features/auth/useAuth';
 import { authFailure } from '@/features/auth/authNavigation';
@@ -53,14 +54,17 @@ export default function PasswordReset() {
             : 'Enter the email you use to sign in. If a link has expired, request a new one here.'}</p>
           {user ? <div className="space-y-2">
             <Label htmlFor="new-password">New password</Label>
-            <Input id="new-password" type="password" autoComplete="new-password" required minLength={8} maxLength={128}
-              value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters" />
+            {/* Lets password managers save the new password against the right account. */}
+            <input type="email" name="email" autoComplete="username" value={user.email ?? ''} readOnly hidden />
+            <PasswordInput id="new-password" autoComplete="new-password" required minLength={8} maxLength={128}
+              value={password} onChange={e => setPassword(e.target.value)} aria-describedby="new-password-hint" />
+            <p id="new-password-hint" className="text-xs text-muted-foreground">Use at least 8 characters.</p>
           </div> : <div className="space-y-2">
             <Label htmlFor="reset-email">Email</Label>
-            <Input id="reset-email" type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} />
+            <Input id="reset-email" className="h-11" type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} />
           </div>}
           {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
-          <Button className="w-full" disabled={pending}>{pending ? 'Please wait…' : user ? 'Update password' : 'Send reset link'}</Button>
+          <Button className="h-11 w-full" disabled={pending}>{pending ? 'Please wait…' : user ? 'Update password' : 'Send reset link'}</Button>
           {recovering
             ? <Button type="button" variant="ghost" className="w-full" onClick={() => {
                 void signOut().then(() => navigate('/login', { replace: true }))

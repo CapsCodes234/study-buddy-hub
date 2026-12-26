@@ -15,10 +15,10 @@ export function OnboardingModal({ open, onComplete, onSignOut, completing, error
     <Dialog open={open}>
       <DialogContent className="max-w-lg [&>button]:hidden" onEscapeKeyDown={e => e.preventDefault()}
         onInteractOutside={e => e.preventDefault()}>
-        <DialogHeader>
+        <DialogHeader className="text-left">
           <GraduationCap className="mb-2 h-8 w-8 text-primary" aria-hidden />
           <DialogTitle className="text-2xl">Welcome to Study Buddy Hub</DialogTitle>
-          <DialogDescription>Choose your subjects, then add the learning outcomes you’re working on. Use your own list or import a CSV file.</DialogDescription>
+          <DialogDescription>Choose your subjects, then add the learning outcomes you’re working on. Use your own list, or import a CSV or searchable PDF.</DialogDescription>
         </DialogHeader>
         <div className="space-y-3 rounded-xl border p-4 text-sm">
           <h2 className="font-semibold">Rate your confidence as you study</h2>
@@ -30,8 +30,8 @@ export function OnboardingModal({ open, onComplete, onSignOut, completing, error
         {errorMessage && <p role="alert" className="text-sm text-destructive">{errorMessage}</p>}
         <DialogFooter>
           {onSignOut && <Button variant="ghost" disabled={completing} onClick={() => void onSignOut()}>Sign out</Button>}
-          <Button disabled={completing} onClick={() => void onComplete()}>
-            {completing && <Loader2 className="size-4 animate-spin" />} {completing ? 'Saving…' : 'Get Started'}
+          <Button autoFocus disabled={completing} onClick={() => void onComplete()}>
+            {completing && <Loader2 className="size-4 animate-spin" />} {completing ? 'Saving…' : 'Get started'}
           </Button>
         </DialogFooter>
       </DialogContent>

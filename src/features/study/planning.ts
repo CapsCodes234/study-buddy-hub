@@ -16,6 +16,10 @@ export function eventDate(row: CalendarEvent) {
   return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
 }
 
+export function localTime(row: CalendarEvent) {
+  return row.is_all_day ? '' : new Date(row.start_at).toTimeString().slice(0, 5);
+}
+
 export function eventKind(row: CalendarEvent): EventKind {
   if (row.source_entity_type === 'task' || row.source_entity_type === 'assignment') return row.source_entity_type;
   if (row.event_type === 'exam') return row.source_entity_type === 'mock' ? 'mock' : 'exam';

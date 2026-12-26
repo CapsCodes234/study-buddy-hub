@@ -38,9 +38,9 @@ test('account-owned revision, results, planner and account switching', async ({p
     const a = await qa.create();
     const b = await qa.create();
     await login(p,a);
-    await button(p,'Get Started').click({timeout:30000});
+    await button(p,'Get started').click({timeout:30000});
     await p.getByLabel('Mathematics', {exact:true}).click();
-    await button(p,'Confirm Selection').click();
+    await button(p,'Confirm selection').click();
     await p.getByRole('link',{name:'Open syllabus'}).click();
     await button(p,'Add outcome').click();
     await label(p,'Chapter').fill('Graphs');
@@ -102,13 +102,18 @@ test('account-owned revision, results, planner and account switching', async ({p
       await expect(editor).toHaveValue('Unsaved change');
       await p.context().setOffline(false);
       await button(p,'Cancel').click();
+      await expect(p.getByRole('dialog',{name:'Discard your changes?'})).toBeVisible();
+      await button(p,'Keep editing').click();
+      await expect(editor).toHaveValue('Unsaved change');
+      await button(p,'Cancel').click();
+      await button(p,'Discard changes').click();
     }
     await logout(p);
     console.log('First logout passed');
     await login(p,b);
-    await button(p,'Get Started').click();
+    await button(p,'Get started').click();
     await p.getByLabel('Mathematics',{exact:true}).click();
-    await button(p,'Confirm Selection').click();
+    await button(p,'Confirm selection').click();
     await p.getByRole('link',{name:'Open syllabus'}).click();
     await expect(p.getByText('Build your own syllabus')).toBeVisible();
     await expect(p.getByText('Check the intercepts')).toHaveCount(0);

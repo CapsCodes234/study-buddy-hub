@@ -54,7 +54,7 @@ html:not(.reduce-motion) [class*="text-"] {
 .reduce-motion * {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
-  transition-duration: 0.01ms !important;
+  transition-duration: 0s !important;
   scroll-behavior: auto !important;
 }
 
@@ -121,14 +121,8 @@ html:not(.reduce-motion) [class*="text-"] {
 
 /* ============================================================
    FOCUS STATES
-   Ensures all interactive elements have visible focus indicators
+   The default ring is in index.css. High contrast makes it thicker.
    ============================================================ */
-*:focus-visible {
-  outline: 2px solid hsl(var(--ring));
-  outline-offset: 2px;
-}
-
-/* Higher contrast focus for high contrast mode */
 .theme-high-contrast *:focus-visible {
   outline-width: 3px;
   outline-offset: 3px;

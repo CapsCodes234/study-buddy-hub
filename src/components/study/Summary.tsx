@@ -5,7 +5,7 @@ import {
   dayDistance, displayDate, marksPercentage, studyPriorities, summarize,
   type ActiveSubject, type Attempt, type Deadline, type Topic, type Workspace,
 } from '@/features/study/model';
-import { canComplete, eventDate, eventKind, eventTypes } from '@/features/study/planning';
+import { canComplete, eventDate, eventKind, eventTypes, localTime } from '@/features/study/planning';
 import { useToday } from '@/features/study/useToday';
 
 export function ConfidenceBar({ topics }: {topics: Topic[]}) {
@@ -60,7 +60,7 @@ export function Agenda({ data, subjects, topics }: Omit<Workspace, 'user'>) {
     ...data.events.filter(row => !row.completed_at && (!row.user_subject_id || subjectFor(row.user_subject_id)) && (canComplete(row) || eventDate(row) >= today)).map(event => ({
       id: event.id, title: event.title, subject: subjectFor(event.user_subject_id),
       kind: event.source_entity_type === 'paper_plan' ? 'Paper' : eventTypes[eventKind(event)],
-      date: eventDate(event), time: event.is_all_day ? '' : new Date(event.start_at).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}),
+      date: eventDate(event), time: localTime(event),
     })),
     ...data.deadlines.filter(row => row.status === 'planned' && chapterIds.has(row.custom_syllabus_node_id)).map(row => ({
       id: row.id, title: row.title_override ?? 'Chapter deadline', kind: 'Deadline',
@@ -83,7 +83,8 @@ export function Agenda({ data, subjects, topics }: Omit<Workspace, 'user'>) {
           className="group flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
           <div className="min-w-0 flex-1 basis-40"><p className="font-medium group-hover:underline">{entry.title}</p>
             <p className="text-xs text-muted-foreground">{entry.kind}{entry.subject && ' · ' + entry.subject.name}</p></div>
-          <div><p className="font-medium">{when}</p><p className="text-xs text-muted-foreground">{displayDate(entry.date)} {entry.time}</p></div>
+          <div className="min-[360px]:text-right"><p className="font-medium">{when}</p>
+            <p className="text-xs text-muted-foreground">{displayDate(entry.date)}{entry.time && ' · ' + entry.time}</p></div>
         </Link>
       </li>;
     })}</ul> : <p className="mt-3 text-sm text-muted-foreground">No upcoming items. Add an exam date or plan a study session to see it here.</p>}

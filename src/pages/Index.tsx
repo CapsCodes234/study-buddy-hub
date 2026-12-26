@@ -10,6 +10,7 @@ import { AuthLoadingScreen } from '@/components/auth/AuthLoadingScreen';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/features/auth/useAuth';
 import { useResolvedSubjects } from '@/features/subjects/useResolvedSubjects';
+import { useArchivedUserSubjects } from '@/features/subjects/useUserSubjects';
 import { topicsFor, type Workspace } from '@/features/study/model';
 import { useStudy } from '@/features/study/useStudy';
 
@@ -22,6 +23,25 @@ const Exams = lazy(() => import('@/pages/Exams'));
 const SubjectOverview = lazy(() => import('@/pages/subjects/SubjectOverview'));
 const SubjectSyllabus = lazy(() => import('@/pages/subjects/SubjectSyllabus'));
 const SubjectPapers = lazy(() => import('@/pages/subjects/SubjectPapers'));
+
+/** Holds the shape of a page while its code loads. */
+function PageSkeleton() {
+  return <div role="status" className="space-y-6 motion-safe:animate-pulse">
+    <span className="sr-only">Opening your workspace…</span>
+    <div className="h-9 w-56 max-w-full rounded-lg bg-muted" />
+    <div className="h-28 rounded-xl bg-muted" />
+    <div className="grid gap-6 lg:grid-cols-2"><div className="h-64 rounded-xl bg-muted" /><div className="h-64 rounded-xl bg-muted" /></div>
+  </div>;
+}
+
+function ArchivedNotice() {
+  const { data } = useArchivedUserSubjects();
+  if (!data?.length) return null;
+  return <div className="action-row panel text-sm">
+    <p>You have {data.length} archived {data.length === 1 ? 'subject' : 'subjects'} with saved work.</p>
+    <Button asChild variant="outline"><Link to="/subjects#manage">Restore a subject</Link></Button>
+  </div>;
+}
 
 function WorkspacePage(props: Workspace) {
   const { subjectId } = useParams();
@@ -119,15 +139,13 @@ export default function Index() {
         ? <OnboardingModal open onComplete={() => onboarding(completeOnboarding)} onSignOut={() => onboarding(signOut)}
             completing={onboardingSaving} errorMessage={onboardingError} />
         : picking ? <>
-          <div className="action-row panel text-sm"><p>Choose your first subject below or add a custom course. Archived work is still available.</p>
-            <Button asChild variant="outline"><Link to="/subjects">Add or restore a subject</Link></Button>
-          </div>
-          {pathname !== '/' && <Suspense fallback={<p role="status">Opening planner…</p>}>
+          <ArchivedNotice />
+          {pathname !== '/' && <Suspense fallback={<PageSkeleton />}>
             <Exams user={user.id} subjects={subjects} topics={topics} data={study.data} />
           </Suspense>}
           <SubjectSelectionGate bullets={[]} pastPapers={[]} onComplete={() => void refetch()} />
         </>
-        : <Suspense fallback={<p role="status">Opening workspace…</p>}>
+        : <Suspense fallback={<PageSkeleton />}>
             <WorkspacePage user={user.id} subjects={subjects} topics={topics} data={study.data} />
           </Suspense>)}
     </main>

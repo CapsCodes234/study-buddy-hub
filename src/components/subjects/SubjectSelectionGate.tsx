@@ -15,9 +15,8 @@ import { getPreSelectedSubjectIds } from '@/lib/subjects/legacySubjectUsage';
 import { catalogueSlugToUiId } from '@/lib/subjects/catalogueUiIds';
 import type { Bullet, PastPaper } from '@/types';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Loader2 } from 'lucide-react';
+import { Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { CataloguePicker } from './CataloguePicker';
 import { CustomSubjectForm, type CustomSubjectFormValues } from './CustomSubjectForm';
@@ -76,12 +75,12 @@ export function SubjectSelectionGate({
 
   const handleConfirmSelection = async () => {
     if (selectedCatalogueIds.size === 0) {
-      toast.error('Please select at least one subject');
+      toast.error('Choose at least one subject.');
       return;
     }
 
     if (selectedCatalogueIds.size > 7) {
-      toast.error('You can select up to 7 subjects');
+      toast.error('You can have up to 7 active subjects.');
       return;
     }
 
@@ -107,16 +106,16 @@ export function SubjectSelectionGate({
 
     if (successCount > 0 && !failedSubjectId) {
       toast.success(
-        `Successfully added ${successCount} subject${successCount > 1 ? 's' : ''}`
+        `${successCount} subject${successCount > 1 ? 's' : ''} added`
       );
       onComplete();
     } else if (successCount > 0) {
       toast.warning(
-        `Added ${successCount} subject${successCount > 1 ? 's' : ''}. The remaining selection was not added after an error.`
+        `${successCount} subject${successCount > 1 ? 's' : ''} added. The others weren’t saved. Add them from Subjects.`
       );
       onComplete();
     } else {
-      toast.error('Failed to add subjects. Please try again.');
+      toast.error('Your subjects weren’t saved. Check your connection and try again.');
     }
   };
 
@@ -128,10 +127,10 @@ export function SubjectSelectionGate({
         ...values,
         sortOrder: 0,
       });
-      toast.success('Custom subject added successfully');
+      toast.success('Subject added');
       onComplete();
     } catch {
-      toast.error('Failed to add custom subject. Please try again.');
+      toast.error('Your subject wasn’t saved. Check your connection and try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -149,36 +148,23 @@ export function SubjectSelectionGate({
 
   if (isCatalogueError) {
     return (
-      <div className="container mx-auto max-w-4xl py-8">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-destructive">Unable to Load Subjects</CardTitle>
-            <CardDescription>
-              We couldn't load the subject catalogue. Please check your internet connection and try again.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button onClick={handleRetryCatalogue} variant="outline">
-              <Loader2 className="mr-2 h-4 w-4" />
-              Retry
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
+      <section role="alert" className="panel mx-auto max-w-3xl space-y-3">
+        <h1 className="section-title">We couldn’t load the subject catalogue</h1>
+        <p className="text-sm text-muted-foreground">Check your internet connection and try again.</p>
+        <Button onClick={handleRetryCatalogue} variant="outline"><RefreshCw />Retry</Button>
+      </section>
     );
   }
 
   return (
-    <div className="container mx-auto max-w-4xl py-8">
-      <Card>
-        <CardHeader>
+    <section className="panel mx-auto max-w-3xl space-y-5">
+        <div>
           <h1 className="page-title">Select your subjects</h1>
-          <CardDescription>
+          <p className="mt-2 text-sm text-muted-foreground">
             Choose up to 7 subjects from the catalogue or create custom subjects.
-            Each subject starts with your own syllabus. <a className="underline" href="/settings#subjects">Restore an archived subject</a>.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+            Each subject starts with your own syllabus. You can change these later.
+          </p>
+        </div>
           <Tabs
             value={activeTab}
             onValueChange={(val) => setActiveTab(val as 'catalogue' | 'custom')}
@@ -207,11 +193,11 @@ export function SubjectSelectionGate({
                 >
                   {isSubmitting ? (
                     <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Adding Subjects...
+                      <Loader2 className="animate-spin" />
+                      Adding subjects…
                     </>
                   ) : (
-                    'Confirm Selection'
+                    'Confirm selection'
                   )}
                 </Button>
               </div>
@@ -225,8 +211,6 @@ export function SubjectSelectionGate({
               />
             </TabsContent>
           </Tabs>
-        </CardContent>
-      </Card>
-    </div>
+    </section>
   );
 }

@@ -110,7 +110,10 @@ export function CsvDialog({user,subject:initial,subjects,data,onClose,kind}:Prop
   const components=!!review?.components.length, syllabus=!!review?.syllabus.length;
   const blocked=unavailable||busy||!!reading||!plan?.total||!!plan.errors.size||pendingMap||!!mapError||(conflict&&!approved);
   return <Dialog open onOpenChange={v=>{if(!v)close();}}>
-    <DialogContent ref={dialog} className="max-w-3xl gap-4 p-4 sm:p-6 [overflow-wrap:anywhere]" onInteractOutside={e=>e.preventDefault()}>
+    <DialogContent ref={dialog} className="max-w-3xl gap-4 p-4 sm:p-6 [overflow-wrap:anywhere]" onInteractOutside={e=>e.preventDefault()}
+      // Without this, a file dropped here replaces the app in this tab and loses the review.
+      onDragOver={e=>e.preventDefault()}
+      onDrop={e=>{e.preventDefault();if(!sheet&&!review&&!reading&&!busy)void choose(e.dataTransfer.files[0]);}}>
       <DialogHeader className="min-w-0 pr-6 text-left">
         <DialogTitle>{review?'Review import':'Import syllabus or components'}</DialogTitle>
         <DialogDescription>Adding to <strong>{subject ? destinationLabel(subject) : 'Unavailable subject'}</strong>. Existing work stays in place. Files are read on this device.</DialogDescription>
@@ -130,11 +133,11 @@ export function CsvDialog({user,subject:initial,subjects,data,onClose,kind}:Prop
         </label>}
         {unavailable && <p role="alert">This subject is no longer active. Choose an active subject before importing.</p>}
         {!sheet&&!review&&!reading&&<>
-          <label className="flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed bg-muted/30 p-5 text-center focus-within:ring-2 focus-within:ring-ring">
+          <label className="flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed bg-muted/30 p-5 text-center hover:border-primary/50 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
             <FileUp className="size-6" aria-hidden/>
             <span className="font-semibold">Choose a CSV or PDF</span>
-            <span className="text-sm text-muted-foreground">CSV up to 5 MB or a searchable PDF up to 15 MB and 120 pages. Scans need OCR first.</span>
-            <input type="file" className="mt-2 max-w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-primary file:px-3 file:py-2 file:font-medium file:text-primary-foreground"
+            <span className="text-sm text-muted-foreground">CSV up to 5 MB or a searchable PDF up to 15 MB and 120 pages. Scans need OCR first. You can also drop the file here.</span>
+            <input type="file" className="mt-2 max-w-full text-sm outline-none file:mr-3 file:rounded-md file:border-0 file:bg-primary file:px-3 file:py-2 file:font-medium file:text-primary-foreground"
               accept=".csv,.pdf,text/csv,application/pdf" onChange={e=>{void choose(e.target.files?.[0]);e.target.value='';}}/>
           </label>
           <ImportHelp/>
@@ -231,7 +234,7 @@ export function CsvDialog({user,subject:initial,subjects,data,onClose,kind}:Prop
       {issue&&<p role="alert" className="text-sm text-destructive">{issue}</p>}
       {progress&&<p role="status" className="text-sm">{progress}</p>}
       {error&&<p role="alert" className="text-sm text-destructive">{error} Some batches may have saved. Check the refreshed counts, then retry the remaining rows. Keep the original file.</p>}
-      <div className="sticky -bottom-4 flex flex-wrap items-center justify-end gap-2 border-t bg-background py-3 sm:-bottom-6">
+      <div className="sticky -bottom-4 flex flex-wrap items-center justify-end gap-2 border-t bg-card py-3 sm:-bottom-6">
         {plan && <span className="mr-auto text-xs font-medium">{plan.outcomeCount} new outcomes · {plan.components.length} new components</span>}
         <Button variant="outline" disabled={busy} onClick={close}>Cancel</Button>
         <Button disabled={blocked} onClick={()=>void commit()}>{busy?'Saving…':'Import rows'}</Button>

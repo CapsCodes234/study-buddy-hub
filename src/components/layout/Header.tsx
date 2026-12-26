@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { useLocation, Link, NavLink } from 'react-router-dom';
 import { BookOpen, CalendarDays, ChevronDown, GraduationCap, LayoutDashboard, Settings } from 'lucide-react';
 import { UserAccountMenu } from '@/components/auth/UserAccountMenu';
@@ -7,7 +8,29 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import type { Subject } from '@/types';
 import { cn } from '@/lib/utils';
 
+/**
+ * Focus and jumps stop just below the header, which wraps to two rows on phones and grows with zoom or larger text.
+ * The observer reports its height after the browser's own layout, so nothing is laid out twice while the page loads.
+ */
+function useScrollPadding() {
+  const header = useRef<HTMLElement>(null);
+  // A layout effect, so that watching ends in the same moment the header leaves the page.
+  useLayoutEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return;
+    const element = header.current;
+    const { style } = document.documentElement;
+    const observer = new ResizeObserver(() => { style.scrollPaddingTop = `calc(${element.offsetHeight}px + 1rem)`; });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      style.scrollPaddingTop = '';
+    };
+  }, []);
+  return header;
+}
+
 export function Header({ subjects }: { subjects: Subject[] }) {
+  const header = useScrollPadding();
   const { pathname } = useLocation();
   const selected = subjects.find(subject => subject.id === pathname.split('/')[1]);
   const linkStyle = ({ isActive }: { isActive: boolean }) => cn(
@@ -15,7 +38,7 @@ export function Header({ subjects }: { subjects: Subject[] }) {
     isActive ? 'bg-secondary text-secondary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
   );
   return (
-    <header className="sticky top-0 z-30 pt-[env(safe-area-inset-top)] border-b bg-background/95 backdrop-blur">
+    <header ref={header} className="sticky top-0 z-30 pt-[env(safe-area-inset-top)] border-b bg-background/95 backdrop-blur">
       <a href="#workspace" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-background focus:p-3">Skip to content</a>
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 py-2 sm:px-6 lg:px-8">
         <Link to="/" className="flex items-center gap-2 text-sm font-bold tracking-tight sm:text-base">

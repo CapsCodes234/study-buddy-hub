@@ -41,9 +41,15 @@ export function TopicDialog({ user, subject, data, action, onClose }: SubjectWor
     onRemove={topic.note && (() => save(['notes'], () => saveNote(topic, '')))} removeLabel="Delete note">
     <div className="field"><label htmlFor="topic-notes">Your notes</label><Textarea id="topic-notes" rows={8} required maxLength={20000} value={text} onChange={e => setText(e.target.value)} /></div>
   </StudyDialog>;
+  const add = () => save(['nodes'], () =>
+    addTopics(user, subject.userSubjectId, data.nodes, [{ mainTopic: chapter, subtopic: sub, bulletText: title, level }], 'manual'));
   return <StudyDialog {...common} title={topic ? 'Edit outcome' : 'Add outcome'} description={topic ? chapter : subject.name}
-    onSave={() => save(['nodes'], () => topic ? updateOutcome(topic, title, level) :
-      addTopics(user, subject.userSubjectId, data.nodes, [{ mainTopic: chapter, subtopic: sub, bulletText: title, level }], 'manual'))}
+    onSave={() => topic ? save(['nodes'], () => updateOutcome(topic, title, level)) : add()}
+    onSaveAnother={topic ? undefined : async () => {
+      const saved = await add();
+      if (saved) setTitle('');
+      return saved;
+    }}
     submitLabel={topic ? 'Save changes' : 'Add outcome'} removeLabel="Delete outcome"
     removeMessage="This also removes this outcome’s confidence rating and note."
     onRemove={topic && (() => save(['nodes', 'progress', 'notes'], () => removeOutcome(topic)))}>
@@ -58,6 +64,6 @@ export function TopicDialog({ user, subject, data, action, onClose }: SubjectWor
         onChange={e => setLevel(e.target.value)} />
     </label>
     <datalist id="outcome-stages">{stages.map(s => <option key={s} value={s} />)}</datalist>
-    <label className="field">Learning outcome<Textarea required maxLength={2000} rows={3} value={title} onChange={e => setTitle(e.target.value)} /></label>
+    <label className="field">Learning outcome<Textarea data-next required maxLength={2000} rows={3} value={title} onChange={e => setTitle(e.target.value)} /></label>
   </StudyDialog>;
 }

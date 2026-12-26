@@ -1,0 +1,78 @@
+# Operations
+
+This is the current guide for running Study Buddy Hub. Older release documents stay as they were written and describe their own release. The authorized project references and safety rules are in [AGENTS.md](../AGENTS.md).
+
+## Which checks run where
+
+Every pull request runs these in [GitHub Actions](../.github/workflows/ci.yml). No job has a production credential, and the browser tests use an in-memory backend with made-up records.
+
+| Runs in CI | Command |
+| --- | --- |
+| Audit of the packages that ship to students, from high severity up | `npm audit --omit=dev --audit-level=high` |
+| Catalogue and backup tool | `node --test scripts/*.test.mjs` |
+| Lint, types, unit tests, build | `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` |
+| Browser: sign-in, passwords, menu, chapters, unsaved work, accessibility and six screen widths | `npm run test:smoke` |
+| Reminder function | `deno test supabase/functions/study-reminders` |
+| Database rules, on a new local database | `npx supabase test db --local` |
+
+These don't run in CI. Run them before a release and record the result.
+
+| Separate check | Why it is separate |
+| --- | --- |
+| Full audit with development packages: `npm audit` | A problem in a build tool shouldn't block an urgent fix. Review it each release |
+| Deployed files with made-up records: `SBH_SMOKE_SITE=<address> npm run test:smoke` | Run it on the exact preview and again on production. It creates no account and never contacts the hosted database |
+| Hosted journeys with real sign-in: `npm run test:e2e` against a preview or production | They create marked accounts, read the project's admin key and must confirm the cleanup. The owner approves each use |
+| Real reminder delivery | Needs a real browser profile, the push service and the scheduler |
+| Update from the previous release: `node scripts/check-pwa-update.mjs <previous build> <new build>` | Needs a build of the previous release |
+| Restore rehearsal | See [backup and recovery](BACKUP_AND_RECOVERY.md#rehearsal-with-made-up-records) |
+| Phones, tablets and lock screens | Needs the physical devices |
+
+The [local QA setup](qa/V1_OPERATIONS.md) still applies.
+
+## Release
+
+1. Work on a branch and open a pull request. Wait for CI, then try the exact preview.
+2. Check the [backup status](BACKUP_AND_RECOVERY.md#routine). A release with a database migration needs a new backup first, an additive design and the owner's approval.
+3. Merge normally. Confirm that main CI passed and that production serves that commit.
+4. Repeat the affected workflows on production, remove the test accounts and compare the data totals.
+5. Tag that exact commit and publish the release. Never move a tag.
+
+## Rollback
+
+Prefer a small fix forward if students can still work and their records are safe. A rollback changes the app, never the database. Migrations only add things, so older clients keep working with the newer database.
+
+1. **Choose the target.** On the Hobby plan, Vercel's [Instant Rollback](https://vercel.com/docs/instant-rollback) reaches only the previous production deployment. Every merge to `main` makes a new one, so check the commit first. To go further back, revert the changes in a pull request.
+2. **Pause reminders first if the target is older than v1.2.0.** Those versions can't show a reminder or offer the switch to stop them, but the server would keep sending. Connected browsers may then display their own generic notice about a background update. v1.2.0 and later support reminders, so nothing needs pausing there.
+3. **Roll back** and check sign-in, one subject and saving a change.
+4. **Remember what stays.** Vercel stops publishing `main` automatically until you promote a deployment again. Installed apps offer the older version as an update, and open tabs keep the newer one until the student accepts.
+5. **After the fix is live,** resume reminders and send yourself a test.
+
+A rollback from v1.2.1 to v1.2.0 needs no database step and no reminder pause.
+
+### Pause reminders
+
+In the production project's SQL editor, find the job and note its ID:
+
+```sql
+select jobid, jobname, schedule, active from cron.job where jobname = 'sbh-study-reminders-v1';
+```
+
+Use that ID to pause it. `active := true` resumes it. Don't delete the job or touch other jobs.
+
+```sql
+select cron.alter_job(job_id := <jobid>, active := false);
+```
+
+Reminders that fall due during a pause expire after ten minutes. They aren't sent later.
+
+## Reminders
+
+For a missing reminder, follow the [checks in order](releases/v1.2/V1_2_OPERATIONS.md#when-a-student-reports-a-missing-reminder). For what happens when several are due together, see [the measurements](releases/v1.2.1/REMINDERS_DUE_TOGETHER.md).
+
+## Protecting the main branch
+
+On 25 December 2026, `main` had no branch protection and the repository had no rulesets. Changing this is the owner's decision. For one maintainer on a public repository, these free settings fit:
+
+- **Ruleset for `main`:** require a pull request with **0** approvals, require the CI jobs to pass, and block force pushes and deletion. You can't approve your own pull request, so requiring one would lock you out.
+- **Ruleset for tags matching `v*`:** block updates and deletion, so that a published release can't move.
+- Keep yourself on the bypass list for emergencies. Leave signed commits and code-owner review off unless you already use them.
