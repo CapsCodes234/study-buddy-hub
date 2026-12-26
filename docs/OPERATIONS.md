@@ -76,3 +76,16 @@ On 25 December 2026, `main` had no branch protection and the repository had no r
 - **Ruleset for `main`:** require a pull request with **0** approvals, require the CI jobs to pass, and block force pushes and deletion. You can't approve your own pull request, so requiring one would lock you out.
 - **Ruleset for tags matching `v*`:** block updates and deletion, so that a published release can't move.
 - Keep yourself on the bypass list for emergencies. Leave signed commits and code-owner review off unless you already use them.
+
+## App icons
+
+| File | Used for |
+| --- | --- |
+| `public/icons/icon-192.png` | Browser tab, reminders and installation. The only icon that the service worker stores |
+| `public/icons/icon-310.png` and `public/favicon.png` (1024 px) | Installation |
+| `public/icons/apple-icon-180x180.png` | Home Screen on iPhones and iPads |
+| `public/favicon.ico` | Programs that ask for this address on their own. No page uses it |
+
+- **Same mark, smaller file:** keep the file names and the `icons` list in `vite.config.ts`. Chrome then [leaves installed apps alone](https://developer.chrome.com/blog/improvements-to-web-app-updates).
+- **New mark:** use new file names. Chrome then asks each student to confirm the new icon.
+- Compress PNG files before you commit them. `smoke/icons.spec.ts` fails above 70 KB, or above 300 KB for the 1024 px icon.
