@@ -1,5 +1,7 @@
 # v1.2 release operations
 
+> **Superseded in part, 26 December 2026.** For rollback, use [Operations](../../OPERATIONS.md#rollback). Step 5 below omits that v1.1 can't show notifications, so the reminder job has to be paused first, and that Vercel's Hobby plan reaches only the previous production deployment. For backups and recovery, use [Backup and recovery](../../BACKUP_AND_RECOVERY.md), which doesn't depend on one Windows account. The rest is kept as it was written for v1.2.0.
+
 ## Capacity decision on 22 December 2026
 
 The project linked to this repository belongs to the Free organization shown in the owner's dashboard. Billing, spend cap and project size remain unchanged. The 22 December to 22 January snapshot covers the whole organization and may lag by an hour. Readings were 0.03 of 0.5 GB database, less than 1% for both 5 GB egress pools and the 1 GB log ingestion pool, 0 of 1 GB storage, 0 of 50,000 MAU and 0 of 500,000 function calls. Database inspection separately reported a 14 MB logical database on PostgreSQL 17.6, 14 of 60 connections, no Storage objects, Vault and pgcrypto installed and pg_net and pg_cron available. Logical size and dashboard storage are different measures. [Free compute is shared](https://supabase.com/docs/guides/platform/compute-and-disk) and has about 500 MB RAM. Free projects can [pause after inactivity](https://supabase.com/pricing). Reminders need an active service and the OS can delay delivery. Keep an independent calendar for critical dates.

@@ -25,7 +25,7 @@ Backups go to `Study Buddy Hub backups` in your user folder, outside the reposit
 | Any time | `npm run backup -- status` | Shows what needs attention: older than 7 days, damaged, no second copy, or not opened for a month |
 | **Owner,** every month | `npm run backup -- verify` | Opens the newest backup with your passphrase and checks every table |
 
-An app update without database changes doesn't need a fresh backup.
+An app update without database changes doesn't need a fresh backup. Put the weekly run in your calendar. An automatic task would fail without telling you whenever Docker is closed or the CLI is signed out.
 
 Keep 90 days, which is about 12 weekly backups. The tool tells you which files are older but never deletes one. Old backups still hold the records of students who have since deleted their accounts, so do remove them, in both places.
 

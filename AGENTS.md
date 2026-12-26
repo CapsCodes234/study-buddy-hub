@@ -23,17 +23,18 @@ Use npm and Node 24, matching CI. On the owner's Windows computer Node 24 is at 
 | Lint | `npm run lint` | `node_modules/eslint/bin/eslint.js .` |
 | Unit tests | `npm test` | `node_modules/vitest/vitest.mjs run` |
 | Build | `npm run build` | `node_modules/vite/bin/vite.js build` |
-| Catalogue | none | `scripts/cambridge.mjs --check`, then `--test scripts/cambridge.test.mjs` |
-| List browser tests | `npx playwright test --list` | `node_modules/@playwright/test/cli.js test --list` |
+| Catalogue and backup tool | none | `scripts/cambridge.mjs --check`, then `--test scripts/cambridge.test.mjs scripts/backup.test.mjs` |
+| Browser, made-up records | `npm run test:smoke` | `node_modules/@playwright/test/cli.js test -c playwright.smoke.config.ts` |
+| List hosted browser tests | `npx playwright test --list` | `node_modules/@playwright/test/cli.js test --list` |
 
-Running the browser tests creates synthetic accounts on the target they point at. Running them against production needs the owner's approval.
+On the owner's computer, set `SBH_BROWSER=msedge` for browser tests. The smoke suite uses an in-memory backend and can't reach the hosted project. The tests in `e2e/` create synthetic accounts on the target they point at. Running them against production needs the owner's approval. [Operations](docs/OPERATIONS.md#which-checks-run-where) lists what CI covers.
 
 ## Boundaries
 
 - Never print, copy or commit credentials, keys, push endpoints or student records. Do not open `.env.local`, any `.env` file under `.qa/`, `.dpapi` files or any database backup.
 - Do not send the owner's private academic documents to an AI provider without the owner's authorization. This includes reading them into an agent session.
 - Preserve academic data, all seven original Docker volumes, backups and migration history. Never reset, prune or delete them. Leave Docker stopped unless the task needs it.
-- Never run `supabase/seed.sql` against the hosted project. Hosted migrations need an additive design, a verified backup and owner approval.
+- Never run `supabase/seed.sql` against the hosted project. Hosted migrations need an additive design, a verified backup and owner approval. Use the [backup guide](docs/BACKUP_AND_RECOVERY.md). Never open a production backup or ask for its passphrase.
 - Inspect the hosted database with the read-only Supabase MCP. `supabase db query --linked` creates or refreshes a temporary login role on the hosted database.
 - Do not weaken row-level security, authentication, notification privacy or app update protection. Do not add telemetry.
 - Spend nothing. No paid plans, add-ons, credits or extra usage.
@@ -47,21 +48,21 @@ Running the browser tests creates synthetic accounts on the target they point at
 
 ## Working with another agent
 
-1. Only one agent changes this working tree at a time. The latest entry in `.qa/V12_ACTIVE.md` names the active agent and task.
-2. Before starting, read the latest entries, then compare Git, production and hosted state with them.
+1. Only one agent changes this working tree at a time. `.qa/V121_STATE.md` names the active agent and task.
+2. Before starting, read that page and the latest entries in `.qa/V121_LOG.md`, then compare Git, production and hosted state with them.
 3. Never discard, stash or overwrite changes you did not make. Ask the owner about them.
-4. After each milestone, append a dated UTC entry to `.qa/V12_ACTIVE.md` and `.qa/V12_CONTINUATION.md`: agent, branch, commit, completed work, evidence, infrastructure state, test data cleanup, blockers and the exact next step.
+4. After each milestone, rewrite `.qa/V121_STATE.md` to match the present and append a dated UTC entry to `.qa/V121_LOG.md`: agent, branch, commit, completed work, evidence, infrastructure state, test data cleanup, blockers and the exact next step.
 5. Do not repeat valid checks unless a change affects them.
 6. Follow the usage safeguards recorded for your own provider. One provider's limits or exceptions never apply to the other.
 
 ## Records
 
-`.qa/` is private, ignored by Git and exists only on the owner's computer. Append to logs and never rewrite history.
+`.qa/` is private, ignored by Git and exists only on the owner's computer. Append to logs and never rewrite history. The state page is the one file to rewrite.
 
-- Latest state: the end of `.qa/V12_ACTIVE.md`
-- Release evidence: `docs/releases/v1.2/V1_2_RELEASE_REPORT.md` and the GitHub release
-- Full scope and release gates: `.qa/V12_MASTER_REQUEST.md`, sections 6, 64 and 70 to 77
-- Architecture, operations and validation: `docs/releases/v1.2/`
+- Latest state: `.qa/V121_STATE.md`. History: `.qa/V121_LOG.md`. The owner's request: `.qa/V121_REQUEST.md`
+- Architecture, operations and recovery: `docs/ARCHITECTURE.md`, `docs/OPERATIONS.md`, `docs/BACKUP_AND_RECOVERY.md`
+- Release evidence: `docs/releases/v1.2.1/` and the GitHub releases
+- Closed v1.2.0 records: `docs/releases/v1.2/`, `.qa/V12_ACTIVE.md`, `.qa/V12_CONTINUATION.md` and `.qa/V12_MASTER_REQUEST.md`
 
 ## Reporting
 
