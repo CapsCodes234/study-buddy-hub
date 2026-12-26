@@ -140,9 +140,11 @@ test('native browser subscription, private Web Push, device controls and account
 
 // The scheduler must be active on the verified target. No manual tick or simulated event.
 // Freezing a page seconds after minimizing is harsher than normal use, where browsers wait minutes.
-for (const background of ['minimized', 'minimized and frozen']) test(`scheduled private reminder to ${background} and closed Study Buddy tabs`,async ({baseURL})=>{
+// Three tasks due together give one alert. A device rests for two minutes after an alert,
+// so a second one could come up to three minutes later. One test waits that long.
+for (const [background, tasks, watch] of [['minimized', 3, 195], ['minimized and frozen', 1, 65]] as const) test(`scheduled private reminder to ${background} and closed Study Buddy tabs`,async ({baseURL})=>{
   test.skip(process.env.SBH_SCHEDULED_PUSH !== '1','Requires a running scheduler and native OS delivery.');
-  test.setTimeout(480000);
+  test.setTimeout(600000);
   const qa = testAccounts();
   const launch = () => chromium.launchPersistentContext('',{
     baseURL,channel:process.env.SBH_BROWSER,headless:true,ignoreDefaultArgs:['--disable-background-networking'],
@@ -191,18 +193,18 @@ for (const background of ['minimized', 'minimized and frozen']) test(`scheduled 
     const visibility=await a.evaluate(()=>document.visibilityState);
     console.log('First tab visibility',visibility,'Second app tabs closed');
     const due = new Date(tick - 6000).toISOString();
-    const insert=await client.from('calendar_events').insert({
+    const insert=await client.from('calendar_events').insert(Array.from({length:tasks},()=>({
       user_id:account.id, title:'Private task text must never appear', event_type:'other',source_entity_type:'task',
       is_all_day:false, timezone:'UTC', reminder_enabled:true, reminder_minutes:0, priority:1,
       start_at:due,client_operation_id:crypto.randomUUID(),
-    });
+    })));
     expect(insert.error?.code).toBeUndefined();
-    console.log('Waiting for scheduled task at',due,'idle before the scheduler minute',(tick-Date.now())/1000,'s');
+    console.log('Waiting for',tasks,'scheduled at',due,'idle before the scheduler minute',(tick-Date.now())/1000,'s');
     const times = await Promise.all(logs.map(log => log.expectAlert({
-      title:'Study Buddy Hub', body:'You have a study reminder. Open your planner.', tag:'study-buddy-reminder',
+      title:'Study Buddy Hub', body:'Study reminder: open your planner to see what’s due.', tag:'study-buddy-reminder',
     }, 125000)));
     times.forEach((time, i) => console.log(['First browser, ' + background,'Second browser, app tabs closed'][i], time));
-    await until(tick + 65000); // The following minute must not send it again.
+    await until(Date.now() + watch * 1000); // Nothing may be sent again.
     expect(logs.map(log => log.displayed().length)).toEqual([1, 1]);
     expect(second.pages().some(p=>p.url().startsWith(baseURL!))).toBe(false);
     expect((await session.send('Browser.getWindowBounds',{windowId})).bounds.windowState).toBe('minimized');
@@ -210,6 +212,8 @@ for (const background of ['minimized', 'minimized and frozen']) test(`scheduled 
     await session.send('Page.setWebLifecycleState',{state:'active'});
     await session.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'normal'}});
     await a.bringToFront();
+    const {count} = await client.from('calendar_events').select('id',{count:'exact',head:true}).is('completed_at',null).is('deleted_at',null);
+    expect(count).toBe(tasks); // The planner still has every task.
     await a.reload();
     await a.getByRole('button',{name:'Disconnect Second browser'}).click();
     await expect(a.getByRole('button',{name:/^Disconnect /})).toHaveCount(1);
