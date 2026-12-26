@@ -75,12 +75,12 @@ export function SubjectSelectionGate({
 
   const handleConfirmSelection = async () => {
     if (selectedCatalogueIds.size === 0) {
-      toast.error('Please select at least one subject');
+      toast.error('Choose at least one subject.');
       return;
     }
 
     if (selectedCatalogueIds.size > 7) {
-      toast.error('You can select up to 7 subjects');
+      toast.error('You can have up to 7 active subjects.');
       return;
     }
 
@@ -106,16 +106,16 @@ export function SubjectSelectionGate({
 
     if (successCount > 0 && !failedSubjectId) {
       toast.success(
-        `Successfully added ${successCount} subject${successCount > 1 ? 's' : ''}`
+        `${successCount} subject${successCount > 1 ? 's' : ''} added`
       );
       onComplete();
     } else if (successCount > 0) {
       toast.warning(
-        `Added ${successCount} subject${successCount > 1 ? 's' : ''}. The remaining selection was not added after an error.`
+        `${successCount} subject${successCount > 1 ? 's' : ''} added. The others weren’t saved. Add them from Subjects.`
       );
       onComplete();
     } else {
-      toast.error('Failed to add subjects. Please try again.');
+      toast.error('Your subjects weren’t saved. Check your connection and try again.');
     }
   };
 
@@ -127,10 +127,10 @@ export function SubjectSelectionGate({
         ...values,
         sortOrder: 0,
       });
-      toast.success('Custom subject added successfully');
+      toast.success('Subject added');
       onComplete();
     } catch {
-      toast.error('Failed to add custom subject. Please try again.');
+      toast.error('Your subject wasn’t saved. Check your connection and try again.');
     } finally {
       setIsSubmitting(false);
     }

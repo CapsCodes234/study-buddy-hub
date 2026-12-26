@@ -90,7 +90,7 @@ test('tablet subject discovery, mixed stages, linked tasks and a second browser 
     await mobile.goto('/exams');
     await mobile.getByLabel('Planner view').selectOption('done');
     await mobile.getByLabel('Reopen Revision checkpoint').click();
-    await expect(mobile.getByText('Task reopened.')).toBeVisible();
+    await expect(mobile.getByText('Task reopened')).toBeVisible();
     await mobile.getByLabel('Planner view').selectOption('today');
     await button(mobile,'Edit event Revision checkpoint').click();
     await expect(mobile.getByRole('combobox',{name:'Reminder',exact:true})).toHaveValue('15');

@@ -121,7 +121,7 @@ export function SubjectManageSection() {
         toast.error((result.successfulIds.length ? result.successfulIds.length + ' saved. ' : '') +
           'The remaining subjects are still selected. ' + studyError(result.error));
       } else {
-        toast.success(ids.length === 1 ? 'Subject added successfully' : 'Subjects added successfully');
+        toast.success(ids.length === 1 ? 'Subject added' : ids.length + ' subjects added');
         setShowAddDialog(false);
       }
     } finally {
@@ -131,7 +131,7 @@ export function SubjectManageSection() {
 
   const handleAddCustomSubject = async (values: CustomSubjectFormValues) => {
     if (!canAddMore) {
-      toast.error('Maximum 7 subjects allowed');
+      toast.error('You can have up to 7 active subjects.');
       return;
     }
 
@@ -141,7 +141,7 @@ export function SubjectManageSection() {
         ...values,
         sortOrder: nextSortOrder,
       });
-      toast.success('Custom subject added successfully');
+      toast.success('Subject added');
       setShowAddDialog(false);
     } catch (error) {
       toast.error(studyError(error));
@@ -203,8 +203,8 @@ export function SubjectManageSection() {
                 <DialogTitle>Add a subject</DialogTitle>
                 <DialogDescription>
                   {canAddMore
-                    ? `You can add ${remainingSlots} more subject${remainingSlots > 1 ? 's' : ''}`
-                    : 'Maximum 7 subjects allowed'}
+                    ? `You can add ${remainingSlots} more subject${remainingSlots > 1 ? 's' : ''}.`
+                    : 'You can have up to 7 active subjects.'}
                 </DialogDescription>
               </DialogHeader>
 

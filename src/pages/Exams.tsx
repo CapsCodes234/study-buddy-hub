@@ -122,7 +122,7 @@ export default function Exams(props: Workspace) {
     if (busy) return;
     setTicked({ id: row.id, done });
     if (!await save(['events'], () => completeEvent(row,done))) return setTicked(null);
-    toast.success(done ? 'Task completed.' : 'Task reopened.', done ? { duration: 8000, action: { label: 'Undo',
+    toast.success(done ? 'Task completed' : 'Task reopened', done ? { duration: 8000, action: { label: 'Undo',
       // The saved row has a newer version than the one that was ticked.
       onClick: () => void changes(latest.current.find(item => item.id === row.id) ?? row, false) } } : undefined);
   };
