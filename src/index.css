@@ -168,13 +168,6 @@ html.reduce-motion {
     --status-done-bg: 173 58% 96%;
 
     /* ============================================================
-       GRADIENTS & EFFECTS
-       ============================================================ */
-    --gradient-progress: linear-gradient(135deg, hsl(173 58% 39%), hsl(199 89% 48%));
-    --gradient-card: linear-gradient(180deg, hsl(0 0% 100%), hsl(220 20% 98%));
-    --gradient-hero: linear-gradient(135deg, hsl(222 47% 20%), hsl(222 47% 30%));
-
-    /* ============================================================
        SHADOWS - Soft, professional elevation
        ============================================================ */
     --shadow-xs: 0 1px 2px hsl(222 47% 11% / 0.04);
@@ -183,19 +176,6 @@ html.reduce-motion {
     --shadow-lg: 0 10px 15px -3px hsl(222 47% 11% / 0.08), 0 4px 6px -4px hsl(222 47% 11% / 0.04);
     --shadow-xl: 0 20px 25px -5px hsl(222 47% 11% / 0.08), 0 8px 10px -6px hsl(222 47% 11% / 0.04);
     --shadow-card: 0 1px 3px hsl(222 47% 11% / 0.04), 0 1px 2px -1px hsl(222 47% 11% / 0.03);
-    --shadow-elevated: 0 4px 12px hsl(222 47% 11% / 0.08);
-
-    /* ============================================================
-       SIDEBAR
-       ============================================================ */
-    --sidebar-background: 220 20% 98%;
-    --sidebar-foreground: 222 47% 20%;
-    --sidebar-primary: 222 47% 20%;
-    --sidebar-primary-foreground: 210 40% 98%;
-    --sidebar-accent: 220 14% 92%;
-    --sidebar-accent-foreground: 222 47% 20%;
-    --sidebar-border: 220 13% 91%;
-    --sidebar-ring: 222 47% 20%;
   }
 
   /* ============================================================
@@ -250,9 +230,6 @@ html.reduce-motion {
     --status-done: 173 58% 50%;
     --status-done-bg: 173 58% 12%;
 
-    /* Gradients */
-    --gradient-hero: linear-gradient(135deg, hsl(173 58% 39%), hsl(199 89% 40%));
-
     /* Shadows - more subtle in dark mode */
     --shadow-xs: 0 1px 2px hsl(0 0% 0% / 0.2);
     --shadow-sm: 0 1px 3px hsl(0 0% 0% / 0.25), 0 1px 2px hsl(0 0% 0% / 0.2);
@@ -260,17 +237,6 @@ html.reduce-motion {
     --shadow-lg: 0 10px 15px -3px hsl(0 0% 0% / 0.35), 0 4px 6px -4px hsl(0 0% 0% / 0.25);
     --shadow-xl: 0 20px 25px -5px hsl(0 0% 0% / 0.4), 0 8px 10px -6px hsl(0 0% 0% / 0.3);
     --shadow-card: 0 1px 3px hsl(0 0% 0% / 0.15), 0 1px 2px -1px hsl(0 0% 0% / 0.1);
-    --shadow-elevated: 0 4px 12px hsl(0 0% 0% / 0.25);
-
-    /* Sidebar */
-    --sidebar-background: 222 47% 8%;
-    --sidebar-foreground: 210 40% 96%;
-    --sidebar-primary: 173 58% 50%;
-    --sidebar-primary-foreground: 222 47% 10%;
-    --sidebar-accent: 217 33% 15%;
-    --sidebar-accent-foreground: 210 40% 96%;
-    --sidebar-border: 217 33% 15%;
-    --sidebar-ring: 173 58% 50%;
   }
 }
 
@@ -329,65 +295,6 @@ html.reduce-motion {
   }
 }
 
-@layer components {
-  /* Glass morphism card */
-  .glass-card {
-    @apply bg-card/95 backdrop-blur-sm border border-border/60 rounded-xl;
-    box-shadow: var(--shadow-card);
-  }
-
-  .glass-card:hover {
-    box-shadow: var(--shadow-md);
-  }
-
-  /* Elevated card variant */
-  .elevated-card {
-    @apply bg-card border border-border/50 rounded-xl;
-    box-shadow: var(--shadow-elevated);
-  }
-
-  /* Progress ring animation */
-  .progress-ring {
-    @apply transition-all duration-500 ease-out;
-  }
-
-  /* Status badges */
-  .status-badge {
-    @apply inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium transition-colors;
-  }
-
-  .status-red {
-    @apply bg-[hsl(var(--status-red-bg))] text-[hsl(var(--status-red))] border border-[hsl(var(--status-red)/0.2)];
-  }
-
-  .status-amber {
-    @apply bg-[hsl(var(--status-amber-bg))] text-[hsl(var(--status-amber))] border border-[hsl(var(--status-amber)/0.2)];
-  }
-
-  .status-green {
-    @apply bg-[hsl(var(--status-green-bg))] text-[hsl(var(--status-green))] border border-[hsl(var(--status-green)/0.2)];
-  }
-
-  .status-done {
-    @apply bg-[hsl(var(--status-done-bg))] text-[hsl(var(--status-done))] border border-[hsl(var(--status-done)/0.2)];
-  }
-
-  /* Interactive button states */
-  .btn-interactive {
-    @apply transition-all duration-150 ease-out;
-  }
-
-  .btn-interactive:hover:not(:disabled) {
-    @apply -translate-y-0.5;
-    box-shadow: var(--shadow-md);
-  }
-
-  .btn-interactive:active:not(:disabled) {
-    @apply translate-y-0;
-    box-shadow: var(--shadow-sm);
-  }
-}
-
 @layer utilities {
   /* Fade in animation */
   .animate-in {
@@ -405,75 +312,8 @@ html.reduce-motion {
     }
   }
 
-  /* Progress fill animation */
-  .animate-progress {
-    animation: progressFill 1s ease-out;
-  }
-
-  @keyframes progressFill {
-    from {
-      width: 0%;
-    }
-  }
-
-  /* Pulse animation for indicators */
-  .animate-pulse-subtle {
-    animation: pulseSubtle 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-  }
-
-  @keyframes pulseSubtle {
-    0%, 100% {
-      opacity: 1;
-    }
-    50% {
-      opacity: 0.7;
-    }
-  }
-
-  /* Hide scrollbar utilities */
-  .scrollbar-hide {
-    -ms-overflow-style: none;
-    scrollbar-width: none;
-  }
-
-  .scrollbar-hide::-webkit-scrollbar {
-    display: none;
-  }
-
-  /* Custom scrollbar styling */
-  .scrollbar-thin {
-    scrollbar-width: thin;
-    scrollbar-color: hsl(var(--border)) transparent;
-  }
-
-  .scrollbar-thin::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-
-  .scrollbar-thin::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  .scrollbar-thin::-webkit-scrollbar-thumb {
-    background-color: hsl(var(--border));
-    border-radius: 3px;
-  }
-
-  .scrollbar-thin::-webkit-scrollbar-thumb:hover {
-    background-color: hsl(var(--muted-foreground) / 0.5);
-  }
-
   /* Text balance for headings */
   .text-balance {
     text-wrap: balance;
-  }
-
-  /* Gradient text */
-  .gradient-text {
-    background: var(--gradient-progress);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
   }
 }
