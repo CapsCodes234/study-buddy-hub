@@ -1,11 +1,20 @@
-// Run from the repository root with two local QA dist folders and SBH_BROWSER=msedge.
+// Updates an installed app from one local build to the next without clearing its cache.
+//   node scripts/check-pwa-update.mjs <previous build folder> <new build folder>
+// Run it from the repository root. On Windows, set SBH_BROWSER=msedge.
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {resolve,sep,extname} from 'node:path';
 import {chromium,expect} from '@playwright/test';
 
-const folders=['.qa/dist11-original','.qa/dist12'].map(s=>resolve(s));
-for(const dir of folders) await readFile(resolve(dir,'sw.js'));
+const folders=process.argv.slice(2).map(s=>resolve(s));
+if(folders.length!==2) throw Error('Name the previous and the new build folder.');
+const versions=[];
+for(const dir of folders){
+  await readFile(resolve(dir,'sw.js'));
+  versions.push((await readFile(resolve(dir,'index.html'),'utf8')).match(/name="application-version" content="([^"]+)"/)[1]);
+}
+if(versions[0]===versions[1]) throw Error('Both builds are version '+versions[0]+'.');
+const shows=(page,build)=>page.locator('meta[name="application-version"][content="'+versions[build]+'"]').waitFor({state:'attached'});
 let version=0;
 const types={'.js':'text/javascript','.mjs':'text/javascript','.html':'text/html','.css':'text/css','.json':'application/json','.ico':'image/x-icon','.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'};
 const server=createServer(async(req,res)=>{
@@ -32,7 +41,7 @@ try{
   await p.goto('/login');await p.locator('#email').waitFor();
   await p.evaluate(async()=>{await navigator.serviceWorker.ready;});
   await p.reload();await p.locator('#email').waitFor();
-  await p.locator('meta[name="application-version"][content="1.1.0"]').waitFor({state:'attached'});
+  await shows(p,0);
   expect(await p.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
   await p.locator('#email').fill('draft@example.com');
   version=1;
@@ -44,9 +53,9 @@ try{
   await expect(p.locator('#email')).toHaveValue('draft@example.com');
   p.once('dialog',d=>d.accept());
   await upgrade.click();
-  await p.locator('meta[name="application-version"][content="1.2.0"]').waitFor({state:'attached'});
+  await shows(p,1);
   await p.locator('#email').waitFor();
-  console.log('Verified v1.1 to v1.2 transition without cache clearing');
+  console.log('Verified the update from v'+versions[0]+' to v'+versions[1]+' without cache clearing');
   const second=await ctx.newPage();await second.goto('/login');
   await second.locator('#email').fill('second@example.com');
   version=2;
