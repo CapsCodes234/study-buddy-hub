@@ -42,7 +42,19 @@ In `private.notification_deliveries`, entries of one alert share the same `sent_
 The migration replaces three functions. It changes no table, right, record or setting. It needs the owner's approval, like every hosted migration.
 
 1. Make and verify a [backup](BACKUP_AND_RECOVERY.md#routine).
-2. Apply only this migration, as described for [earlier ones](releases/v1.2/V1_2_OPERATIONS.md). Reminders don't need a pause. An alert that is on its way is finished correctly.
+2. In the project folder, on a commit that has the migration, list what would be applied. This changes nothing:
+
+   ```powershell
+   npx.cmd supabase db push --dry-run
+   ```
+
+   It must name only `20261226204500_group_waiting_reminders.sql`. Stop if it names anything else. Then apply it and confirm when it asks:
+
+   ```powershell
+   npx.cmd supabase db push
+   ```
+
+   Never add `--include-seed`. Reminders don't need a pause. An alert that is on its way is finished correctly.
 3. Run the query above. Then add three tasks with reminders for the same minute and expect one alert.
 4. Deploy the app. It has new words for the alert and the settings page.
 5. Make a new backup. A backup can only be restored to a project with the same migrations.
