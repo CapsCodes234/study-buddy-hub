@@ -1,14 +1,16 @@
 # Study Buddy Hub
 
-[Open Study Buddy Hub](https://study-buddy-hub.vercel.app/) · [First session guide](docs/releases/v1.2/V1_2_PILOT_GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [Operations](docs/OPERATIONS.md) · [Backup and recovery](docs/BACKUP_AND_RECOVERY.md) · [What changed in v1.2.1](docs/releases/v1.2.1/IMPROVEMENTS.md)
+[Open Study Buddy Hub](https://study-buddy-hub.vercel.app/) · [First session guide](docs/releases/v1.2/V1_2_PILOT_GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [Operations](docs/OPERATIONS.md) · [Backup and recovery](docs/BACKUP_AND_RECOVERY.md) · [Releases](https://github.com/CapsCodes234/study-buddy-hub/releases)
 
 Study Buddy Hub helps students plan revision, from school subjects and A Levels to university modules and independent courses. Bring your own syllabus, record confidence as you study, and compare marks across practice papers. Students on other courses can create their own subjects.
 
-![Study dashboard with three example subjects and a prioritized revision list](docs/qa/dashboard-v1-1.png)
+![Study dashboard with three example subjects, what to revise next, recent papers and coming dates](docs/releases/v1.2.1/dashboard.png)
 
-## What's new in v1.2
+## What's new in v1.2.1
 
-Find Cambridge AS & A Level and IGCSE courses by name, code or category. Organize outcomes by stage and jump to any topic in a large syllabus. Turn an outcome into a task in **Planner** and, if you choose, [get a private reminder](docs/releases/v1.2/V1_2_NOTIFICATION_ARCHITECTURE.md) on the devices you connect.
+Show what you type in password fields. Choose a chapter and land on it. Ratings and finished tasks show at once, with an undo for a slip. Forms ask before they discard typed work, and Back returns to where you were. [All changes and the reasons for them](docs/releases/v1.2.1/IMPROVEMENTS.md)
+
+From v1.2: find Cambridge AS & A Level and IGCSE courses by name, code or category. Organize outcomes by stage and jump to any topic in a large syllabus. Turn an outcome into a task in **Planner** and, if you choose, [get a private reminder](docs/releases/v1.2/V1_2_NOTIFICATION_ARCHITECTURE.md) on the devices you connect.
 
 ## Find your way around
 
@@ -16,7 +18,7 @@ The dashboard summarizes your work. Use **Subjects → All subjects** to select 
 
 [Read the student import guide](docs/releases/v1.1/IMPORTING.md) for templates, CSV column mapping, searchable PDF review and an optional external conversion prompt. The app reads files locally and saves confirmed academic records to your account. Save before choosing **Update now**. Other tabs can wait until their work is saved.
 
-![Mathematics syllabus showing sample outcomes, confidence ratings and filters](docs/qa/syllabus-v1-1.png)
+![Mathematics syllabus with search, filters, a topic list and confidence ratings](docs/releases/v1.2.1/syllabus.png)
 
 ## A typical revision week
 
