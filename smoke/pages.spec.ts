@@ -16,8 +16,13 @@ async function check(page: Page, name: string) {
   expect.soft(violations.map(item => item.id + ' · ' + item.nodes[0].target.join(' ')), name).toEqual([]);
   for (const width of widths) {
     await page.setViewportSize({ width, height: 800 });
-    const extra = await page.evaluate(() => Math.max(...[...document.querySelectorAll('html, main, header')].map(el => el.scrollWidth - el.clientWidth)));
-    expect.soft(extra, name + ' is wider than a ' + width + 'px screen').toBeLessThanOrEqual(1);
+    // Names what sticks out, so a failure can be understood without repeating it.
+    const wide = await page.evaluate(() => [...document.querySelectorAll('html, main, header')]
+      .filter(area => area.scrollWidth - area.clientWidth > 1)
+      .map(area => area.tagName + ' by ' + (area.scrollWidth - area.clientWidth) + 'px: ' + [...area.querySelectorAll('*')]
+        .filter(item => item.getBoundingClientRect().right > area.getBoundingClientRect().right + 1)
+        .slice(0, 3).map(item => item.outerHTML.slice(0, 160)).join(' ')));
+    expect.soft(wide, name + ' is wider than a ' + width + 'px screen').toEqual([]);
   }
 }
 
