@@ -41,6 +41,29 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
+test('with reduced motion, changes apply at once', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  // Reads a value in the same moment it changes. A transition, however short, would still show the old one.
+  const change = () => page.evaluate(() => {
+    const heading = document.querySelector('h1');
+    void getComputedStyle(heading).paddingTop;
+    heading.style.paddingTop = '99px';
+    return getComputedStyle(heading).paddingTop;
+  });
+  await visit(page, '/', { signedIn: false });
+  await expect(page.locator('h1')).toBeVisible();
+  expect(await change(), 'landing page').toBe('99px');
+  await visit(page, '/exams');
+  await expect(page.locator('h1')).toBeVisible();
+  expect(await change(), 'planner').toBe('99px');
+  // The app has its own switch for devices without that setting.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await visit(page, '/settings');
+  await page.getByLabel(/reduce motion/i).click();
+  await expect(page.locator('html')).toHaveClass(/reduce-motion/);
+  expect(await change(), 'setting in the app').toBe('99px');
+});
+
 test('a new student goes from welcome to a first outcome', async ({ page }) => {
   const backend = await visit(page, '/', { tables: {}, onboarded: false });
   await expect(page.getByRole('button', { name: 'Get started' })).toBeFocused();

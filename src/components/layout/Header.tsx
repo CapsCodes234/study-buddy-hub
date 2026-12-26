@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useLocation, Link, NavLink } from 'react-router-dom';
 import { BookOpen, CalendarDays, ChevronDown, GraduationCap, LayoutDashboard, Settings } from 'lucide-react';
 import { UserAccountMenu } from '@/components/auth/UserAccountMenu';
@@ -8,25 +8,27 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import type { Subject } from '@/types';
 import { cn } from '@/lib/utils';
 
-/** Publishes the real height. The header wraps to two rows on phones and grows with zoom or larger text. */
-function useHeaderHeight() {
+/**
+ * Focus and jumps stop just below the header, which wraps to two rows on phones and grows with zoom or larger text.
+ * The observer reports its height after the browser's own layout, so nothing is laid out twice while the page loads.
+ */
+function useScrollPadding() {
   const header = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return;
     const { style } = document.documentElement;
-    const measure = () => style.setProperty('--header-height', header.current.offsetHeight + 'px');
-    measure();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
-    observer?.observe(header.current);
+    const observer = new ResizeObserver(() => { style.scrollPaddingTop = `calc(${header.current.offsetHeight}px + 1rem)`; });
+    observer.observe(header.current);
     return () => {
-      observer?.disconnect();
-      style.removeProperty('--header-height');
+      observer.disconnect();
+      style.scrollPaddingTop = '';
     };
   }, []);
   return header;
 }
 
 export function Header({ subjects }: { subjects: Subject[] }) {
-  const header = useHeaderHeight();
+  const header = useScrollPadding();
   const { pathname } = useLocation();
   const selected = subjects.find(subject => subject.id === pathname.split('/')[1]);
   const linkStyle = ({ isActive }: { isActive: boolean }) => cn(

@@ -34,9 +34,9 @@
   overflow-wrap: anywhere;
 }
 
-/* Header.tsx measures itself, so focus and jumps stop below it at every width and zoom level. */
+/* Focus and jumps stop below the header. Header.tsx replaces this with its measured height. */
 html {
-  scroll-padding-top: calc(var(--header-height, 7rem) + 1rem);
+  scroll-padding-top: 8rem;
 }
 
 /* Edge adds its own eye button, which would sit under the one in PasswordInput. */
@@ -77,7 +77,8 @@ html.reduce-motion {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* Zero, not almost zero. Any longer time makes every change on every element a transition, one frame late. */
+    transition-duration: 0s !important;
     scroll-behavior: auto !important;
   }
 }

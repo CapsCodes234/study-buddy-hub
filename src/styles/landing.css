@@ -11,9 +11,9 @@
   box-shadow: 0 1px 0 hsl(var(--border) / 0.25);
 }
 
-/* This page has its own shorter header. See scroll-padding-top in index.css. */
+/* This page has its own shorter header. */
 html:has(.landing-page) {
-  --header-height: 4rem;
+  scroll-padding-top: 5rem;
 }
 
 .landing-hero {
@@ -359,7 +359,7 @@ html:has(.landing-page) {
   .landing-page *::after {
     scroll-behavior: auto !important;
     animation: none !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
     animation-delay: 0ms !important;
   }
 
@@ -376,7 +376,7 @@ html:has(.landing-page) {
 .reduce-motion .landing-page *::after {
   scroll-behavior: auto !important;
   animation: none !important;
-  transition-duration: 0.01ms !important;
+  transition-duration: 0s !important;
   animation-delay: 0ms !important;
 }
 
