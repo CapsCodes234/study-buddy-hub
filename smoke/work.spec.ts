@@ -68,7 +68,8 @@ test('a rating shows at once, keeps focus, and saves the last choice', async ({ 
   const rating = page.getByLabel('Confidence for Outcome 1.1 in quadratics');
   const sent = () => backend.calls.filter(call => call.path.endsWith('/set_syllabus_progress')).map(call => call.body.p_confidence_status);
   await expect(rating).toHaveValue('not_started');
-  backend.delay = 400;
+  let answer: () => void;
+  backend.gate = new Promise(done => { answer = done; });
   await rating.focus();
   for (const state of ['in_progress', 'needs_revision', 'confident']) {
     await page.keyboard.press('ArrowDown');
@@ -76,7 +77,9 @@ test('a rating shows at once, keeps focus, and saves the last choice', async ({ 
     await expect(rating).toBeFocused();
   }
   await expect(page.getByText('Saving…')).toBeVisible();
-  // The first choice was already on its way. The second was replaced before it could be sent.
+  // The first choice is on its way. The second is replaced before it can be sent.
+  await expect.poll(sent).toEqual(['amber']);
+  answer();
   await expect.poll(sent).toEqual(['amber', 'green']);
   await expect(page.getByText('Saving…')).toHaveCount(0);
   await expect(rating).toHaveValue('confident');
