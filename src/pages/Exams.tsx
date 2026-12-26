@@ -10,10 +10,9 @@ import { StudyDialog } from '@/components/study/StudyDialog';
 import { TopicDialog, type TopicAction } from '@/components/study/TopicDialog';
 import { dateKey, displayDate, type Deadline, type Workspace, type CalendarEvent } from '@/features/study/model';
 import { useToday } from '@/features/study/useToday';
-import { views, priorityLabels, canComplete, completeEvent, inView, type PlannerView, eventDate, eventKind, eventTypes, saveEvent, removeEvent, type EventKind } from '@/features/study/planning';
+import { views, priorityLabels, canComplete, completeEvent, inView, type PlannerView, eventDate, eventKind, eventTypes, localTime, saveEvent, removeEvent, type EventKind } from '@/features/study/planning';
 import { useSave } from '@/features/study/useStudy';
 
-const localTime = (row: CalendarEvent) => row.is_all_day ? '' : new Date(row.start_at).toTimeString().slice(0,5);
 function minutes(row: CalendarEvent) {
   return row.end_at ? Math.round((Date.parse(row.end_at) - Date.parse(row.start_at)) / 60000) : null;
 }
