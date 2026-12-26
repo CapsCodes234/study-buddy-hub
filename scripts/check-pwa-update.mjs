@@ -1,6 +1,7 @@
 // Updates an installed app from one local build to the next without clearing its cache.
 //   node scripts/check-pwa-update.mjs <previous build folder> <new build folder>
 // Run it from the repository root. On Windows, set SBH_BROWSER=msedge.
+import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {resolve,sep,extname} from 'node:path';
@@ -56,6 +57,24 @@ try{
   await shows(p,1);
   await p.locator('#email').waitFor();
   console.log('Verified the update from v'+versions[0]+' to v'+versions[1]+' without cache clearing');
+  const stored=await p.evaluate(async()=>{
+    const files={};
+    for(const name of (await caches.keys()).filter(n=>n.includes('precache'))){
+      const cache=await caches.open(name);
+      for(const request of await cache.keys()){
+        const hash=await crypto.subtle.digest('SHA-256',await (await cache.match(request)).arrayBuffer());
+        files[new URL(request.url).pathname]=[...new Uint8Array(hash)].map(n=>n.toString(16).padStart(2,'0')).join('');
+      }
+    }
+    return files;
+  });
+  const listed={};
+  for(const [,url] of (await readFile(resolve(folders[1],'sw.js'),'utf8')).matchAll(/"?url"?:"([^"]+)"/g)) {
+    listed['/'+url]=createHash('sha256').update(await readFile(resolve(folders[1],url))).digest('hex');
+  }
+  expect(Object.keys(listed).length).toBeGreaterThan(0);
+  expect(stored).toEqual(listed);
+  console.log('Verified that all '+Object.keys(listed).length+' stored files come from the new build');
   const second=await ctx.newPage();await second.goto('/login');
   await second.locator('#email').fill('second@example.com');
   version=2;
