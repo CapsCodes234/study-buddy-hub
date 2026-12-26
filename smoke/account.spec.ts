@@ -93,7 +93,9 @@ test('account menu: mouse, keyboard and focus', async ({ page }) => {
   const menu = page.getByRole('menu');
   const settings = page.getByRole('menuitem', { name: 'Settings' });
   const signOut = page.getByRole('menuitem', { name: 'Sign out' });
-  const ring = (item: Locator) => item.evaluate(element => {
+  const ring = (item: Locator) => item.evaluate(async element => {
+    // The ring fades in and out. Look at it once nothing is changing any more.
+    await Promise.allSettled(element.getAnimations().map(animation => animation.finished));
     const { outlineStyle, boxShadow } = getComputedStyle(element);
     // Tailwind leaves transparent, zero-width shadows behind when no ring is drawn.
     return outlineStyle !== 'none' && getComputedStyle(element).outlineColor !== 'rgba(0, 0, 0, 0)' || /[1-9]\d*px/.test(boxShadow);
@@ -133,7 +135,8 @@ test('account menu: mouse, keyboard and focus', async ({ page }) => {
   await trigger.click();
   await signOut.click();
   await expect(page.locator('#email')).toBeVisible();
-  expect(backend.calls.some(call => call.path === '/auth/v1/logout')).toBe(true);
+  // This device is signed out first. The request to the server follows.
+  await expect.poll(() => backend.calls.some(call => call.path === '/auth/v1/logout')).toBe(true);
 });
 
 test('leaving the workspace to change a password, and coming back', async ({ page }) => {
