@@ -109,6 +109,21 @@ test('links to one outcome still open that outcome', async ({ page }) => {
   await expect(opened(page)).toContainText('Momentum');
 });
 
+test('typing right after opening a link to one outcome keeps every letter', async ({ page }) => {
+  const outcome = returningStudent().custom_syllabus_nodes.find(row => row.title === 'Outcome 20.3 in momentum');
+  await visit(page, '/math/syllabus?highlight=' + outcome.id);
+  await expect(page.locator('[id="' + outcome.id + '"]')).toBeFocused();
+  // On a slow phone the next letter arrives before the address has changed.
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  const search = page.getByLabel('Search syllabus');
+  await search.pressSequentially('numerical', { delay: 30 });
+  await expect(search).toHaveValue('numerical');
+  await expect(page.getByText(/^\d+ of \d+ outcomes in 1 topic$/)).toBeVisible();
+  await expect(opened(page)).toContainText('Numerical solutions');
+  await expect(page).not.toHaveURL(/highlight/);
+});
+
 test('a revision task leads to its outcome, and Back returns to the task', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 500 });
   await visit(page, '/exams');

@@ -1,6 +1,6 @@
 import { byChapter, filterStage, outcomeWindow, stageName, stagesIn, unclassified } from '@/features/study/stages';
 import { StageFilter } from '@/components/study/StageFilter';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowDown, CalendarDays, ChevronDown, FileUp, NotebookPen, Pencil, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -127,7 +127,8 @@ export default function SubjectSyllabus(props: SubjectWorkspace) {
   const stage = target ? (stageOf(target.node) ? stageName(stageOf(target.node)) : '') :
     (requestedStage && stagesIn(list).includes(requestedStage) ? requestedStage : '');
   const scoped = useMemo(() => filterStage(list, stage), [list, stage]);
-  const term = normalize(search);
+  // Typed letters show at once. The list follows when the browser has time for it.
+  const term = normalize(useDeferredValue(search));
   const visible = useMemo(() => scoped.filter(t => target || ((!status || stateOf(t) === status) &&
     (!term || normalize([t.mainTopic,t.subtopic,t.outcomeNumber,t.bulletText,t.comment].join(' ')).includes(term)))),
     [scoped,term,status,target]);
@@ -141,6 +142,11 @@ export default function SubjectSyllabus(props: SubjectWorkspace) {
   const awaiting = useRef<string | null>(null);
   const stepping = useRef(false);
 
+  // A link to one outcome shows it whatever the filters were. They're cleared once, not hidden while the
+  // link is open, because letters typed before the address changes would be lost.
+  useLayoutEffect(() => {
+    if (highlight) { setSearch(''); setStatus(''); }
+  }, [highlight]);
   useEffect(() => {
     if (highlight) {
       const outcome = document.getElementById(highlight);
@@ -167,7 +173,8 @@ export default function SubjectSyllabus(props: SubjectWorkspace) {
     const opening = !!chapter && chapter !== 'closed';
     if (opening && address === params.toString()) return reveal(document.getElementById('chapter-' + active));
     awaiting.current = opening ? address : null;
-    setParams(query, { replace, preventScrollReset: true });
+    // Typing in the search box asks for the same address with every key.
+    if (address !== params.toString()) setParams(query, { replace, preventScrollReset: true });
   }
 
   return <>
@@ -186,12 +193,11 @@ export default function SubjectSyllabus(props: SubjectWorkspace) {
         <ConfidenceBar topics={scoped} />
         <div className="flex flex-wrap items-end gap-3 [&>.field]:min-w-0 [&>.field]:flex-1 [&>.field]:basis-32 lg:[&>.field]:max-w-44">
           <Input aria-label="Search syllabus" type="search" placeholder="Search topics, outcomes or notes" className="basis-full lg:flex-1 lg:basis-0"
-            value={target ? '' : search}
-            onChange={e => { setSearch(e.target.value); if (target) setStatus(''); navigate('', 0, stage, true); }} />
+            value={search} onChange={e => { setSearch(e.target.value); navigate('', 0, stage, true); }} />
           <StageFilter rows={list} value={stage} onChange={value => navigate('', 0, value)} />
           <label className="field">Confidence
-            <select aria-label="Filter by confidence" className="control" value={target ? '' : status}
-              onChange={e => { setStatus(e.target.value); if (target) setSearch(''); navigate('', 0, stage, true); }}>
+            <select aria-label="Filter by confidence" className="control" value={status}
+              onChange={e => { setStatus(e.target.value); navigate('', 0, stage, true); }}>
               <option value="">All ratings</option><Options />
             </select>
           </label>
@@ -218,7 +224,7 @@ export default function SubjectSyllabus(props: SubjectWorkspace) {
         <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-3 text-sm text-muted-foreground">
           <p role="status">{visible.length === list.length ? list.length + ' outcomes' :
             visible.length + ' of ' + list.length + ' outcomes'} in {groups.size} {groups.size === 1 ? 'topic' : 'topics'}</p>
-          {(!target && (search || status)) && <Button variant="ghost" size="sm" onClick={() => {
+          {(search || status) && <Button variant="ghost" size="sm" onClick={() => {
             setSearch(''); setStatus(''); navigate('', 0, stage, true);
           }}>Clear filters</Button>}
         </div>
