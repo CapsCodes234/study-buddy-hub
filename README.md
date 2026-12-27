@@ -6,9 +6,11 @@ Study Buddy Hub helps students plan revision, from school subjects and A Levels 
 
 ![Study dashboard with three example subjects, what to revise next, recent papers and coming dates](docs/releases/v1.2.1/dashboard.png)
 
-## What's new in v1.2.1
+## What's new in v1.2.2
 
-Show what you type in password fields. Choose a chapter and land on it. Ratings and finished tasks show at once, with an undo for a slip. Forms ask before they discard typed work, and Back returns to where you were. [All changes and the reasons for them](docs/releases/v1.2.1/IMPROVEMENTS.md)
+The app opens more dependably. If your account can't be loaded at first, it tries again by itself and says what is wrong if that doesn't help. A first visit downloads about 80% less. [All changes and the reasons for them](docs/releases/v1.2.2/IMPROVEMENTS.md)
+
+From v1.2.1: show what you type in password fields. Choose a chapter and land on it. Ratings and finished tasks show at once, with an undo for a slip. Forms ask before they discard typed work, and Back returns to where you were. [More about v1.2.1](docs/releases/v1.2.1/IMPROVEMENTS.md)
 
 From v1.2: find Cambridge AS & A Level and IGCSE courses by name, code or category. Organize outcomes by stage and jump to any topic in a large syllabus. Turn an outcome into a task in **Planner** and, if you choose, [get a private reminder](docs/releases/v1.2/V1_2_NOTIFICATION_ARCHITECTURE.md) on the devices you connect.
 

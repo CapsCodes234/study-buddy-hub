@@ -87,6 +87,13 @@ test('signing in hides the password again and keeps it after an error', async ({
   await expect(page.getByRole('heading', { name: 'Welcome, Sample' })).toBeVisible();
 });
 
+/** Opens the menu and waits until it listens for Escape and outside clicks, which starts just after it appears. */
+async function openMenu(page: Page) {
+  await page.getByRole('button', { name: 'Open account menu' }).click();
+  await expect(page.getByRole('menu')).toBeFocused();
+  await page.evaluate(() => new Promise(done => setTimeout(done)));
+}
+
 test('account menu: mouse, keyboard and focus', async ({ page }) => {
   const backend = await visit(page, '/');
   const trigger = page.getByRole('button', { name: 'Open account menu' });
@@ -123,8 +130,7 @@ test('account menu: mouse, keyboard and focus', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
 
-  await trigger.click();
-  await expect(menu).toBeVisible();
+  await openMenu(page);
   await page.mouse.click(200, 600);
   await expect(menu).toHaveCount(0);
 
@@ -156,7 +162,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await visit(page, '/');
     for (const width of [320, 390, 768, 1024, 1280]) {
       await page.setViewportSize({ width, height: 640 });
-      await page.getByRole('button', { name: 'Open account menu' }).click();
+      await openMenu(page);
       const box = await page.getByRole('menu').boundingBox();
       expect(box.x, 'left edge at ' + width).toBeGreaterThanOrEqual(8);
       expect(box.x + box.width, 'right edge at ' + width).toBeLessThanOrEqual(width - 8);

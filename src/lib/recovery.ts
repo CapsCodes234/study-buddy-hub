@@ -13,6 +13,11 @@ export class ReadError extends Error {
   constructor(message: string, readonly status = 0, readonly code = '') { super(message); }
 }
 
+/** The saved sign-in isn't the one this read is for, so it wasn't sent. */
+class SignInChangedError extends ReadError {
+  constructor() { super('The sign-in changed.', 401); }
+}
+
 /** The read worked, but the account has no profile. */
 export class MissingProfileError extends Error {}
 
@@ -27,7 +32,9 @@ export function isRetryableRead(error: unknown) {
 /** Query options for reads made with `read`. */
 export const oneRetry = {
   networkMode: 'always',
-  retry: (failures: number, error: Error) => failures < 1 && navigator.onLine && isRetryableRead(error),
+  // Another tab can announce a new sign-in a moment before this one can read it. If it still differs then, it's a refusal.
+  retry: (failures: number, error: Error) => failures < 1 && navigator.onLine
+    && (isRetryableRead(error) || error instanceof SignInChangedError),
   retryDelay: 1_500,
   // Keep refreshing stale data on focus, but don't start another attempt after a final error.
   refetchOnWindowFocus: (query: { state: { error: Error | null } }) => !query.state.error,
@@ -41,7 +48,7 @@ export async function read<T>(query: Query<T>, owner?: string): Promise<T> {
   // If the sign-in can't be renewed, the client would ask as a guest and report a missing permission.
   const { data: { session }, error: signIn } = await supabase.auth.getSession();
   if (signIn) throw new ReadError(signIn.message, isAuthRetryableFetchError(signIn) ? 0 : 401);
-  if (!session || (owner && session.user.id !== owner)) throw new ReadError('The sign-in changed.', 401);
+  if (!session || (owner && session.user.id !== owner)) throw new SignInChangedError();
   // The client repeats some failures by itself. Off, so its attempts don't multiply with the one above.
   const { data, error, status } = await query.retry(false);
   if (error) throw new ReadError(error.message, status, error.code);

@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page, Route } from '@playwright/test';
-import { api, Backend, returningStudent, uid } from './backend';
+import { api, Backend, credentials, returningStudent, uid } from './backend';
 import { expect, test, visit } from './test';
 
 // What a student sees when requests fail while the app opens. AuthProvider.test.tsx covers their exact timing.
@@ -318,6 +318,33 @@ test('a refused save hides the records but keeps the text being typed', async ({
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.getByText('Practise vectors', { exact: true })).toBeVisible();
+});
+
+test('another tab opens too when the new sign-in reaches its storage late', async ({ page, context }) => {
+  await visit(page, '/settings');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  const other = await context.newPage();
+  // The browser announces a sign-in to other tabs and updates their storage separately, in any order.
+  await other.addInitScript(channel => {
+    const read = Storage.prototype.getItem;
+    let late = false;
+    Storage.prototype.getItem = function (key) { return late && key === channel ? null : read.call(this, key); };
+    new BroadcastChannel(channel).addEventListener('message', ({ data }) => {
+      if (data.event === 'SIGNED_OUT') late = true;
+      if (data.event === 'SIGNED_IN') setTimeout(() => { late = false; }, 500);
+    });
+  }, await page.evaluate(() => Object.keys(localStorage).find(key => key.endsWith('-auth-token'))));
+  await other.goto('/');
+  await expect(other.getByRole('button', { name: 'Open account menu' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Open account menu' }).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  await expect(other.getByRole('heading', { name: 'Know where you stand' })).toBeVisible();
+  await page.getByLabel('Email').fill(credentials.email);
+  await page.getByLabel('Password', { exact: true }).fill(credentials.password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(other.getByRole('button', { name: 'Open account menu' })).toBeVisible();
+  await expect(other.getByRole('alert')).toHaveCount(0);
 });
 
 test('a pending request never shows the previous account in another tab', async ({ page, context }) => {
