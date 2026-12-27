@@ -64,11 +64,15 @@ test('topic navigation keeps the page of outcomes, history and filters', async (
   await visit(page, '/math/syllabus');
   await choose(page, 7);
   await expectLanded(page, 'Differentiation');
+  const first = page.getByText('Outcome 7.1 in differentiation', { exact: true });
+  await expect(page.getByText('1–50 of 120', { exact: true })).toBeVisible();
+  await expect(first).toBeVisible();
   await page.getByRole('button', { name: 'Next outcomes' }).click();
-  await expect(page.getByText('Outcome 7.120 in differentiation')).toHaveCount(0);
-  await expect(page.getByText('Outcome 7.41 in differentiation', { exact: true })).toBeVisible();
+  await expect(page.getByText('51–100 of 120', { exact: true })).toBeVisible();
+  await expect(page.getByText('Outcome 7.51 in differentiation', { exact: true })).toBeVisible();
+  await expect(first).toHaveCount(0);
   await page.goBack();
-  await expect(page.getByText('Outcome 7.1 in differentiation', { exact: true })).toBeVisible();
+  await expect(first).toBeVisible();
   await page.goBack();
   await expect(opened(page)).toContainText('Quadratics');
 

@@ -52,6 +52,7 @@ function setAuthState({
     session: null,
     profile: null,
     profileLoading: false,
+    profileRetrying: false,
     profileError: null,
     recovering: false,
     signOut: vi.fn(),
