@@ -138,20 +138,18 @@ export type BackendOptions = {
   tables?: Tables;
   /** A new student still has the welcome dialog and no subjects. */
   onboarded?: boolean;
-  /** Milliseconds before each answer, to look at loading and saving states. */
-  delay?: number;
 };
 
 export class Backend {
   tables: Tables;
   calls: { method: string; path: string; body: Row | null }[] = [];
-  delay: number;
+  /** Answers wait for this, so a test can act while a request is on its way. */
+  gate: Promise<void> = Promise.resolve();
   /** Return true to answer a request with a server error. */
   fails: (request: Request) => boolean = () => false;
   private created = 0;
 
-  constructor({ tables = {}, onboarded = true, delay = 0 }: BackendOptions = {}) {
-    this.delay = delay;
+  constructor({ tables = {}, onboarded = true }: BackendOptions = {}) {
     this.tables = {
       user_subjects: [], custom_syllabus_nodes: [], user_syllabus_progress: [], syllabus_notes: [], chapter_deadlines: [],
       calendar_events: [], paper_attempts: [], custom_components: [], weekly_reflections: [], custom_subjects: [], syllabuses: [], syllabus_versions: [],
@@ -186,7 +184,7 @@ export class Backend {
     this.calls.push({ method, path: url.pathname, body });
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-expose-headers': '*' };
     const reply = async (status: number, data?: unknown) => {
-      if (this.delay) await new Promise(done => setTimeout(done, this.delay));
+      await this.gate;
       // A page may close while its last requests are being answered.
       await route.fulfill({ status, headers, contentType: 'application/json', body: data === undefined ? '' : JSON.stringify(data) }).catch(() => undefined);
     };

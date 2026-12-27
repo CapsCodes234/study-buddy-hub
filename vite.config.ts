@@ -16,7 +16,7 @@ export default defineConfig(() => ({
       ],
     },
   },
-  envPrefix: ["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY", "VITE_AI_PROVIDER"],
+  envPrefix: ["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY"],
   plugins: [
     react(),
     VitePWA({
