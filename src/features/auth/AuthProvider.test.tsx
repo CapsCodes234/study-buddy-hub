@@ -2,6 +2,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { supabase } from '@/integrations/supabase/client';
+import { describeFailure } from '@/lib/recovery';
 import { AuthProvider, type AuthContextValue } from './AuthProvider';
 import { useAuth } from './useAuth';
 
@@ -225,6 +226,28 @@ describe('loading the profile', () => {
     expect(auth.profile?.display_name).toBe('Name of first');
     expect(auth.user?.id).toBe('first');
   });
+
+  it('looks once more when another tab’s sign-in reaches this tab’s storage late', async () => {
+    await start();
+    localStorage.removeItem(saved);
+    void auth.refreshProfile();
+    await pass(1_000);
+    expect(auth.profileError).toBeNull();
+    localStorage.setItem(saved, JSON.stringify(session('first')));
+    await pass(1_000);
+    expect(asked.map(request => request.token)).toEqual(['token-first', 'token-first']);
+    expect(auth.profileError).toBeNull();
+  });
+
+  it.each([['is gone', null], ['belongs to someone else', session('second')]])(
+    'refuses and never asks when the saved sign-in %s', async (_, other) => {
+      await start();
+      if (other) localStorage.setItem(saved, JSON.stringify(other)); else localStorage.removeItem(saved);
+      void auth.refreshProfile();
+      await pass(60_000);
+      expect(asked).toHaveLength(1);
+      expect(describeFailure([auth.profileError!])).toBe('sign-in');
+    });
 
   it('stops when the student signs out between the two attempts', async () => {
     await start(serverError);
