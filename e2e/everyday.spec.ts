@@ -71,7 +71,9 @@ test('password visibility, account menu and a changed password', async ({ page: 
     const menu = p.getByRole('menu');
     const settings = p.getByRole('menuitem', { name: 'Settings' });
     const signOut = p.getByRole('menuitem', { name: 'Sign out' });
-    const ring = (item: Locator) => item.evaluate(element => {
+    const ring = (item: Locator) => item.evaluate(async element => {
+      // The ring fades in and out. Look at it once nothing is changing any more.
+      await Promise.allSettled(element.getAnimations().map(animation => animation.finished));
       const { outlineStyle, outlineColor, boxShadow } = getComputedStyle(element);
       return outlineStyle !== 'none' && outlineColor !== 'rgba(0, 0, 0, 0)' || /[1-9]\d*px/.test(boxShadow);
     });

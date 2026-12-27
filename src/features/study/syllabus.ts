@@ -1,5 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
-import type { ConfidenceState } from '@/types/reminders';
+import type { ConfidenceState } from '@/types';
 import type { SyllabusRow } from '@/lib/csvImport';
 import {
   confidenceValues, isDateKey, prepareTopics, stageOf, StudyError, withStage,

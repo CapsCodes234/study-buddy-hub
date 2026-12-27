@@ -1,7 +1,6 @@
 import type { Database } from '@/integrations/supabase/types';
-import type { Bullet, Subject } from '@/types';
+import type { Bullet, ConfidenceState, Subject } from '@/types';
 import type { SyllabusRow } from '@/lib/csvImport';
-import type { ConfidenceState } from '@/types/reminders';
 
 type Tables = Database['public']['Tables'];
 export type Row<T extends keyof Tables> = Tables[T]['Row'];

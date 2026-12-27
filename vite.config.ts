@@ -16,13 +16,15 @@ export default defineConfig(() => ({
       ],
     },
   },
-  envPrefix: ["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY", "VITE_AI_PROVIDER"],
+  envPrefix: ["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY"],
   plugins: [
     react(),
     VitePWA({
       registerType: "prompt",
       injectRegister: false,
-      includeAssets: ["favicon.ico", "favicon.png", "icons/*.png", "icons/*.ico"],
+      // The app shows only this icon, in the tab and in reminders. An installation fetches the others.
+      includeAssets: ["icons/icon-192.png"],
+      includeManifestIcons: false,
       manifest: {
         name: "Study Buddy Hub",
         short_name: "StudyBuddy",

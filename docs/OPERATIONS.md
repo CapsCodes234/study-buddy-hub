@@ -48,7 +48,7 @@ Prefer a small fix forward if students can still work and their records are safe
 4. **Remember what stays.** Vercel stops publishing `main` automatically until you promote a deployment again. Installed apps offer the older version as an update, and open tabs keep the newer one until the student accepts.
 5. **After the fix is live,** resume reminders and send yourself a test.
 
-A rollback from v1.2.1 to v1.2.0 needs no database step and no reminder pause.
+A rollback between v1.2.2, v1.2.1 and v1.2.0 needs no database step and no reminder pause.
 
 ### Pause reminders
 
@@ -77,3 +77,25 @@ On 25 December 2026, `main` had no branch protection and the repository had no r
 - **Ruleset for `main`:** require a pull request with **0** approvals, require the CI jobs to pass, and block force pushes and deletion. You can't approve your own pull request, so requiring one would lock you out.
 - **Ruleset for tags matching `v*`:** block updates and deletion, so that a published release can't move.
 - Keep yourself on the bypass list for emergencies. Leave signed commits and code-owner review off unless you already use them.
+
+## App icons
+
+| File | Used for |
+| --- | --- |
+| `public/icons/icon-192.png` | Browser tab, reminders and installation. The only icon that the service worker stores |
+| `public/icons/icon-310.png` and `public/favicon.png` (1024 px) | Installation |
+| `public/icons/apple-icon-180x180.png` | Home Screen on iPhones and iPads |
+| `public/favicon.ico` | Programs that ask for this address on their own. No page uses it |
+
+- **Same mark, smaller file:** keep the file names and the `icons` list in `vite.config.ts`. Chrome then [leaves installed apps alone](https://developer.chrome.com/blog/improvements-to-web-app-updates).
+- **New mark:** use new file names. Chrome then asks each student to confirm the new icon.
+- Compress PNG files before you commit them. `smoke/icons.spec.ts` fails above 70 KB, or above 300 KB for the 1024 px icon.
+
+### Where the icon comes from
+
+According to its Content Credentials, `public/favicon.png` was generated with Azure OpenAI ImageGen on 27 December 2025. The file as it was generated is kept as [app-icon-original.png](assets/app-icon-original.png). It isn't part of the app. Its SHA-256 is `9e4d66126f4ec9d505d76f064fc4bb23a75faf2fba129b9543e4cde9e6346a20`.
+
+- **The original carries Content Credentials (C2PA).** This is a record signed by Microsoft that says how and when the picture was made. The signature covers the exact bytes, so any change to the file ends it.
+- **The smaller file has no credentials.** Noise in the 1024 px picture was evened out by at most 2 of 255 brightness levels per channel, and the file was packed again. The record was left out, because it would no longer be valid. This guide says instead that the picture was made with AI.
+- **The other icons had no credentials.** They were only packed again and look the same pixel for pixel. Notes from the conversion tool, such as dates, were dropped.
+- To check the credentials, open the original with a [Content Credentials viewer](https://contentcredentials.org/verify). To make a new size, start from the original and don't change it.

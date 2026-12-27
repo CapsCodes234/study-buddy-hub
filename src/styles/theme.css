@@ -37,7 +37,6 @@ html:not(.reduce-motion) {
 }
 
 html:not(.reduce-motion) body,
-html:not(.reduce-motion) .glass-card,
 html:not(.reduce-motion) [class*="bg-"],
 html:not(.reduce-motion) [class*="text-"] {
   transition: 
