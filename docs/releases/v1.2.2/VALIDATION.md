@@ -9,16 +9,18 @@ Only made-up records were used. No student account was opened or changed.
 | Check | Result |
 | --- | --- |
 | Types and lint | No type errors. No lint errors and 5 known warnings, down from 15 in v1.2.1 |
-| Unit tests | 187 of 187. v1.2.1 had 262: 110 went with the code they tested, and 35 are new |
-| [Browser suite](../../OPERATIONS.md#which-checks-run-where) on the production build | 81 of 81 in CI and on production, on the same code before the version number changed. On the final build 80 of 81, see below |
-| Real sign-in and database, on the isolated local QA stack | 7 of 7 sign-in checks and 9 of 9 journeys, on the same code before the version number changed |
+| Unit tests | 190 of 190. v1.2.1 had 262: 110 went with the code they tested, and 38 are new |
+| [Browser suite](../../OPERATIONS.md#which-checks-run-where) on the production build | 82 of 82. v1.2.1 had 62 |
+| Real sign-in and database, on the isolated local QA stack | 7 of 7 sign-in checks and 9 of 9 journeys on the final code |
 | Database rules and reminder function, in CI | 134 of 134 and 3 of 3 |
 | Update of an installed v1.2.1, on local copies | Worked. Typed text was kept, also in a second tab. All 48 stored files came from v1.2.2 |
 | Reminder icon, with a simulated message in a real browser | The right icon before, during and after the update, and without a connection |
 | Package audit | No known vulnerabilities, development packages included |
 | Subject catalogue and backup tool | 165 courses verified, 12 of 12 script tests |
 
-**One browser test ran out of time on the final build.** It types into the syllabus search while the page is slowed down six times, and the computer was busy. When the time ran out, the box held "numeric", the first seven letters of "numerical", with none missing. Repeated, it passed 8 of 8 times on v1.2.2 and 8 of 8 on v1.2.1, in similar times.
+**A test that failed now and then led to a real defect.** With two tabs open, signing in again in one could make the other say "Sign in again", although the sign-in was fine. The browser announces a sign-in to other tabs and updates their storage separately, and the app refused if the announcement came first. This came with the new recovery rules. It didn't happen in 13 rounds with v1.2.1. The app now looks once more after 1.5 seconds. Before the correction, 2 of the 7 rounds that hit this gap showed the wrong message. After it, 0 of 8 did. A new browser test holds the storage back on purpose. It fails without the correction.
+
+**Two other tests were too fast for the app.** Two account menu tests closed the menu in the instant it appeared, before the menu library listens for that. The menu stayed open, and a second try always closed it. The tests now wait for that moment and still expect one key press or click to be enough. One syllabus search test ran out of time once on a busy computer. Repeated, it passed 8 of 8 times on v1.2.2 and 8 of 8 on v1.2.1.
 
 One sign-in check makes the real data service refuse a sign-in as "issued at future", the fault that led to this release. The app asked again, and the workspace opened without an error.
 

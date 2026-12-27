@@ -12,7 +12,7 @@ v1.2.2 makes opening the app more dependable and much smaller to download. No st
 ## Opening the app
 
 - **Problem:** The app asked for the profile only once. One failed answer showed an error, even if the next request would have worked. With no answer at all, the loading screen stayed for good.
-- **Change:** Failures that can pass are repeated once after 1.5 seconds. Missing permission, a missing profile or another account's data are never repeated. A save is never repeated either.
+- **Change:** Failures that can pass are repeated once after 1.5 seconds. Missing permission, a missing profile or another account's data are never repeated. If the saved sign-in differs from the expected one, the app looks once more before it refuses. A save is never repeated either.
 - **Privacy:** If the server refuses a refresh, the records are hidden until a refresh succeeds. Losing the connection on **Retry** doesn't bring them back. A form that is open keeps its text, as in v1.2.1.
 - **Trade-off:** If the server keeps answering with an error, the message appears only after the second attempt, so at least 1.5 seconds later than before.
 
@@ -43,7 +43,7 @@ Loading times weren't measured. A smaller download matters most on slow or paid 
 ## Behind the scenes
 
 - **Old screens removed.** 129 source files that the app no longer opened are gone, with their tests and 29 packages that only they used. This didn't change the app's scripts. The style file is about half as large. [Details](https://github.com/CapsCodes234/study-buddy-hub/pull/11)
-- **More checks for opening the app.** 35 new unit tests and 19 new browser tests, most of them for failures while the app opens.
+- **More checks for opening the app.** 38 new unit tests and 20 new browser tests, most of them for failures while the app opens.
 
 ## Considered and left out
 
