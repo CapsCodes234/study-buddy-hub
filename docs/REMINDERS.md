@@ -1,6 +1,6 @@
 # Reminders
 
-How reminders are sent once migration `20261226204500_group_waiting_reminders` is installed, how to put it live and how to take it back. The [notification design](releases/v1.2/V1_2_NOTIFICATION_ARCHITECTURE.md) explains the parts and the privacy rules, which haven't changed.
+How reminders are sent from v1.2.3 on, once migration `20261226204500_group_waiting_reminders` is installed, how to put it live and how to take it back. The [notification design](releases/v1.2/V1_2_NOTIFICATION_ARCHITECTURE.md) explains the parts and the privacy rules, which haven't changed.
 
 To see whether a database has it, run this. `true` means that one alert covers several reminders.
 
@@ -13,7 +13,7 @@ where oid = 'public.claim_push_deliveries()'::regprocedure;
 
 One alert on each connected device for everything that is due at that moment. The planner lists the tasks, and the alert never names them. After an alert, a device rests for at least two minutes. A reminder that hasn't been sent ten minutes after its time expires.
 
-| Due for one device | v1.2.0 to v1.2.2 | Grouped |
+| Due for one device | v1.2.0 to v1.2.2 | v1.2.3, grouped |
 | --- | --- | --- |
 | 1 | 1 alert | 1 alert |
 | 4 in the same minute | 4 alerts within 9 minutes | 1 alert |
