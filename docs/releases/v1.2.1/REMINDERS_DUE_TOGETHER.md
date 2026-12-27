@@ -1,5 +1,7 @@
 # Reminders due at the same time
 
+This page describes v1.2.0 to v1.2.2. The change proposed at the end has been built. See [Reminders](../../REMINDERS.md) for how it works and how to tell whether a database has it.
+
 An audit after v1.2.0 asked whether several reminders due together could get lost. They were measured on 25 December 2026. The real dispatch functions ran in the isolated QA database with only their clock replaced, inside a transaction that was rolled back. The shipped service worker then received simulated messages in Edge. No real device or push service was involved.
 
 ## What happens

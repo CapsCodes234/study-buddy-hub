@@ -13,7 +13,7 @@ where oid = 'public.claim_push_deliveries()'::regprocedure;
 
 One alert on each connected device for everything that is due at that moment. The planner lists the tasks, and the alert never names them. After an alert, a device rests for at least two minutes. A reminder that hasn't been sent ten minutes after its time expires.
 
-| Due for one device | v1.2.1 | Grouped |
+| Due for one device | v1.2.0 to v1.2.2 | Grouped |
 | --- | --- | --- |
 | 1 | 1 alert | 1 alert |
 | 4 in the same minute | 4 alerts within 9 minutes | 1 alert |
@@ -23,7 +23,7 @@ One alert on each connected device for everything that is due at that moment. Th
 | 4 in the same minute, push service fails for 5 minutes | 2 alerts, 2 reminders expired | 1 alert, after 5 minutes |
 | 4 on each of 250 devices, all in the same minute | 200 reminders sent, 800 expired | 800 reminders sent, 200 expired |
 
-These numbers were measured on 26 December 2026. The real functions ran in the isolated QA database with only their clock replaced and with simulated answers from the push service.
+These numbers were measured on 26 December 2026. v1.2.0, v1.2.1 and v1.2.2 use the same database functions. The real functions ran in the isolated QA database with only their clock replaced and with simulated answers from the push service.
 
 ## Rules
 
@@ -35,7 +35,7 @@ These numbers were measured on 26 December 2026. The real functions ran in the i
 6. **What becomes due after an alert was prepared gets the next one.**
 7. **An alert is held for 90 seconds.** If the function stops before it answers, the reminders are free again. If the answer comes later than that, the device may get a second alert. Both show as one entry in the notification list.
 
-In `private.notification_deliveries`, entries of one alert share the same `sent_at`. The carrier has at least one attempt. The others can have none.
+In `private.notification_deliveries`, entries of one alert share the same `sent_at`. The carrier has at least one attempt. The others can have none. The `attempted` and `accepted` counts in `net._http_response` are alerts, not reminders.
 
 ## Putting it live
 
@@ -63,14 +63,14 @@ Do the database first. Until then the new settings page would promise something 
 
 | Already in use | With the new functions |
 | --- | --- |
-| App and service worker of v1.2.0 and v1.2.1 | Work. The alert says "You have a study reminder. Open your planner." |
+| App and service worker of v1.2.0, v1.2.1 and v1.2.2 | Work. The alert says "You have a study reminder. Open your planner." |
 | Reminder function deployed on 23 December 2026 | Works without a new deployment. It makes the same calls and gets the same values |
 | Connected devices, settings and queued reminders | Stay as they are |
 | New app with the old functions | Works, with one alert for each reminder |
 
 ## Taking it back
 
-Run [undo-grouped-reminders.sql](../supabase/ops/undo-grouped-reminders.sql) as one script in the SQL editor. It brings back the functions of v1.2.1, changes no record and stops if grouping isn't installed. The app can stay as it is. To stop all alerts at once instead, [pause the job](OPERATIONS.md#pause-reminders).
+Run [undo-grouped-reminders.sql](../supabase/ops/undo-grouped-reminders.sql) as one script in the SQL editor. It brings back the functions that v1.2.0 to v1.2.2 were released with, changes no record and stops if grouping isn't installed. The app can stay as it is, but its settings page then still promises one notification. To stop all alerts at once instead, [pause the job](OPERATIONS.md#pause-reminders).
 
 Reminders covered by an alert that is on its way at that moment may be announced once more. Afterwards, add a migration with the same functions, so that the repository and the database agree.
 

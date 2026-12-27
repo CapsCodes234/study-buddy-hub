@@ -1,4 +1,4 @@
--- Brings back one alert per reminder, as in v1.2.0 and v1.2.1. Run it as one script in the project's SQL editor.
+-- Brings back one alert per reminder, as in v1.2.0 to v1.2.2. Run it as one script in the project's SQL editor.
 -- It replaces three functions and changes no record. The functions below are those of migration 20261222013206.
 -- Afterwards, add a migration with the same functions, so that the repository and the database agree again.
 begin;
