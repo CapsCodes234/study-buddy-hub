@@ -13,7 +13,7 @@ import { useResolvedSubjects } from '@/features/subjects/useResolvedSubjects';
 import { useArchivedUserSubjects } from '@/features/subjects/useUserSubjects';
 import { topicsFor, type Workspace } from '@/features/study/model';
 import { useStudy } from '@/features/study/useStudy';
-import { describeFailure } from '@/lib/recovery';
+import { describeFailure, isRetryableRead } from '@/lib/recovery';
 import { useOffline } from '@/lib/useOffline';
 
 const Dashboard = lazy(() => import('@/components/dashboard/Dashboard'));
@@ -84,15 +84,22 @@ export default function Index() {
   const [onboardingSaving, setOnboardingSaving] = useState(false);
   const [onboardingError, setOnboardingError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [accessDenied, setAccessDenied] = useState(false);
   const offline = useOffline();
   const wasOffline = useRef(offline);
 
   const pending = !user || profileLoading || isPending || study.pending;
   const errors = [profileError, subjectsError, ...study.errors].filter(error => !!error);
   const failed = errors.length > 0;
-  const available = !!(profile && selections && !study.missing);
+  const failure = describeFailure(errors);
+  // Only a connection problem can leave this account's open workspace on screen.
+  // A rejected refresh can still have cached data, including the name in the header and tab.
+  const restricted = failed && (accessDenied || failure !== 'connection');
+  // A network failure on Retry doesn't undo an earlier refusal. Require a successful refresh.
+  useEffect(() => { setAccessDenied(restricted); }, [restricted]);
+  const available = !!(!restricted && profile && selections && !study.missing);
   const picking = !subjects.length && (pathname === '/' || /^\/exams\/?$/.test(pathname));
-  const title = subjects.find(subject => subject.id === pathname.split('/')[1])?.name;
+  const title = restricted ? undefined : subjects.find(subject => subject.id === pathname.split('/')[1])?.name;
   useEffect(() => {
     document.title = (title || (pathname === '/' ? 'Dashboard' : pathname === '/exams' ? 'Planner' : pathname === '/subjects' ? 'Subjects' : pathname === '/analytics' ? 'Progress' : 'Settings')) + ' · Study Buddy Hub';
     return () => { document.title = 'Study Buddy Hub'; };
@@ -111,7 +118,7 @@ export default function Index() {
   }
   useEffect(() => {
     // Whatever failed without a connection loads once when the device is back online.
-    if (wasOffline.current && !offline && failed) void refresh();
+    if (wasOffline.current && !offline && failed && errors.every(isRetryableRead)) void refresh();
     wasOffline.current = offline;
   });
 
@@ -134,9 +141,9 @@ export default function Index() {
   }
 
   return <div className="min-h-screen bg-background">
-    <Header subjects={subjects} />
+    {!restricted && <Header subjects={subjects} />}
     <main id="workspace" tabIndex={-1} className="mx-auto max-w-7xl space-y-6 px-4 py-6 focus:outline-none sm:px-6 sm:py-8 lg:px-8">
-      {(failed || offline) && <WorkspaceNotice failure={offline ? 'offline' : describeFailure(errors)} open={available}
+      {(failed || offline) && <WorkspaceNotice failure={offline ? 'offline' : failure} open={available}
         refreshing={refreshing} onRetry={() => void refresh()} onSignIn={() => void signInAgain()} />}
       {available && (profile.onboarding_status !== 'completed'
         ? <OnboardingModal open onComplete={() => onboarding(completeOnboarding)} onSignOut={() => onboarding(signOut)}

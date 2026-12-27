@@ -37,7 +37,7 @@ export function WorkspaceNotice({ failure, open, refreshing, onRetry, onSignIn }
         ? 'These records may be out of date. Check your connection and retry before making changes.' : texts[failure]}</p></div>
     </div>
     <div className="flex flex-wrap gap-2">
-      {(failure === 'sign-in' || failure === 'access') && <Button onClick={onSignIn}>Sign in again</Button>}
+      {!passing && <Button onClick={onSignIn}>Sign in again</Button>}
       <Button onClick={onRetry} disabled={refreshing} variant="outline">
         <RefreshCw className={refreshing ? 'motion-safe:animate-spin' : undefined} />{refreshing ? 'Retrying…' : 'Retry'}
       </Button>

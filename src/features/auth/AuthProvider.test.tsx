@@ -110,6 +110,7 @@ describe('loading the profile', () => {
 
   it.each([
     ['a server clock that lags behind', clockLag], ['a server error', serverError],
+    ['a timeout', refused(408, '', 'Timeout')], ['rate limiting', refused(429, '', 'Slow down')],
     ['a gateway page', () => new Response('<html>Bad gateway</html>', { status: 502 })],
     ['a service that is starting', refused(503, 'PGRST002', 'Schema cache')], ['a lost connection', lost],
   ] as [string, Answer][])('recovers by itself from %s', async (_, failure) => {
@@ -174,8 +175,11 @@ describe('loading the profile', () => {
 
   it.each([
     ['a rejected sign-in', refused(401, 'PGRST301', 'No suitable key or wrong key type')],
+    ['a different error with the clock message', refused(401, 'PGRST301', 'JWT issued at future')],
+    ['an unclassified refusal', refused(401, '', 'JWT issued at future')],
     ['an expired sign-in', refused(401, 'PGRST303', 'JWT expired')],
     ['a missing permission', refused(403, '42501', 'permission denied for table profiles')],
+    ['a missing endpoint', refused(404, '', 'Not found')],
   ] as [string, Answer][])('doesn’t repeat a request refused for %s', async (_, refusal) => {
     await start(refusal);
     expect(auth.profileError).not.toBeNull();
@@ -190,6 +194,25 @@ describe('loading the profile', () => {
     expect(auth.profileError).not.toBeNull();
     await pass(120_000);
     expect(asked).toHaveLength(1);
+  });
+
+  it('never caches a different student’s profile under the signed-in account', async () => {
+    await start(() => row('second'));
+    await pass(3_000);
+    expect(auth.profile).toBeNull();
+    expect(auth.profileError).not.toBeNull();
+    expect(client.getQueryData(['profile', 'first'])).toBeUndefined();
+    expect(asked).toHaveLength(1);
+  });
+
+  it('does not start a new pair of attempts just because the tab regains focus', async () => {
+    await start(lost, lost);
+    await pass(3_000);
+    expect(auth.profileError).not.toBeNull();
+    await act(async () => { client.getQueryCache().onFocus(); });
+    await pass(3_000);
+    expect(asked).toHaveLength(2);
+    expect(auth.profileError).not.toBeNull();
   });
 
   it('never asks as a guest while the sign-in can’t be renewed', async () => {

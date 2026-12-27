@@ -251,6 +251,38 @@ test('records stay on screen when a refresh fails, and Retry asks once', async (
   expect(asked).toEqual(each(4));
 });
 
+test('a refused refresh hides private records and stays refused on focus and reconnect', async ({ page }) => {
+  const asked = count(page);
+  await page.clock.install();
+  await visit(page, '/');
+  await expect(welcome(page)).toBeVisible();
+  await page.route(profiles, refuse(403, '42501', 'Permission denied'));
+  await page.clock.runFor(61_000);
+  const focus = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+  await focus();
+  const denied = notice(page, 'This account can’t open these records');
+  await expect(denied).toBeVisible();
+  await expect(welcome(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Open account menu' })).toHaveCount(0);
+  await focus();
+  await page.context().setOffline(true);
+  await expect(notice(page, 'You’re offline')).toBeVisible();
+  await page.context().setOffline(false);
+  await expect(denied).toBeVisible();
+  await pass(page, 3);
+  expect(asked.profiles).toBe(2);
+  await page.unroute(profiles);
+  // Losing the connection on a manual retry does not restore access to an old profile.
+  await page.route(profiles, lost);
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(notice(page, 'We couldn’t open your workspace')).toBeVisible();
+  await expect(welcome(page)).toHaveCount(0);
+  await page.unroute(profiles);
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(welcome(page)).toBeVisible();
+  expect(asked.profiles).toBe(5);
+});
+
 test('a pending request never shows the previous account in another tab', async ({ page, context }) => {
   const backend = await visit(page, '/settings');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

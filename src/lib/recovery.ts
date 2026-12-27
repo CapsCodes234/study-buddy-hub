@@ -16,19 +16,21 @@ export class ReadError extends Error {
 /** The read worked, but the account has no profile. */
 export class MissingProfileError extends Error {}
 
-function canPass(error: unknown) {
+export function isRetryableRead(error: unknown) {
   if (!(error instanceof ReadError)) return false;
   // After a quiet spell the data service can refuse a fresh sign-in because its own clock lags behind.
   // It accepts the next request. https://github.com/PostgREST/postgrest/issues/5196
-  if (error.status === 401) return error.message === 'JWT issued at future';
+  if (error.status === 401) return error.code === 'PGRST303' && error.message === 'JWT issued at future';
   return error.status === 0 || error.status === 408 || error.status === 429 || error.status >= 500;
 }
 
 /** Query options for reads made with `read`. */
 export const oneRetry = {
   networkMode: 'always',
-  retry: (failures: number, error: Error) => failures < 1 && navigator.onLine && canPass(error),
+  retry: (failures: number, error: Error) => failures < 1 && navigator.onLine && isRetryableRead(error),
   retryDelay: 1_500,
+  // Keep refreshing stale data on focus, but don't start another attempt after a final error.
+  refetchOnWindowFocus: (query: { state: { error: Error | null } }) => !query.state.error,
 } as const;
 
 type Answer<T> = { data: T | null; error: { message: string; code?: string } | null; status: number };
@@ -73,7 +75,7 @@ export type Failure = 'connection' | 'sign-in' | 'access' | 'profile';
 export function describeFailure(errors: Error[]): Failure {
   const kinds = errors.map((error): Failure => {
     if (error instanceof MissingProfileError) return 'profile';
-    if (!(error instanceof ReadError) || canPass(error)) return 'connection';
+    if (!(error instanceof ReadError) || isRetryableRead(error)) return 'connection';
     return error.status === 401 ? 'sign-in' : error.status === 403 ? 'access' : 'connection';
   });
   return kinds.find(kind => kind !== 'connection') ?? 'connection';

@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import type { Database } from '@/integrations/supabase/types';
 import { subjectQueryKeys } from '@/features/subjects/queryKeys';
-import { MissingProfileError, oneRetry, read, withTimeLimit } from '@/lib/recovery';
+import { MissingProfileError, oneRetry, read, ReadError, withTimeLimit } from '@/lib/recovery';
 
 export type Profile = Database['public']['Tables']['profiles']['Row'];
 export type SignUpResult = { requiresEmailConfirmation: boolean };
@@ -38,6 +38,7 @@ async function fetchProfile(userId: string, signal: AbortSignal): Promise<Profil
   const profile = await read(supabase.from('profiles').select('*').eq('user_id', userId)
     .abortSignal(signal).maybeSingle(), userId);
   if (!profile) throw new MissingProfileError('This account has no profile.');
+  if (profile.user_id !== userId) throw new ReadError('The profile belongs to another account.', 403);
   return profile;
 }
 

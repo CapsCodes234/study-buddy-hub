@@ -21,6 +21,7 @@ Study Buddy Hub is a React and TypeScript single-page app. Vercel serves the bui
 - Row-level security and ownership constraints protect records even if a client filter is wrong. The [database tests](../supabase/tests/database) check this on every pull request.
 - Text a student has typed isn't discarded without asking. A failed save keeps the form open. The app never repeats a save by itself.
 - A lost connection never signs a student out or shows the guest pages while a sign-in is saved.
+- An open workspace can keep the same student's data during a connection failure, with a warning. A refusal hides it until a successful refresh. Only a 401 with both `PGRST303` and `JWT issued at future` gets a second attempt. [Supabase documents the clock fix in PostgREST 14.18](https://supabase.com/kb/troubleshooting/postgrest-error-pgrst303-jwt-issued-at-future-dc3630). A project upgrade needs separate approval and a verified backup.
 - No study record goes to an AI provider or a tracking service.
 
 ## Shared interface parts
