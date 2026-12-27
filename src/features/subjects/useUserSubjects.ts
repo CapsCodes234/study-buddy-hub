@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { fetchUserSubjects, fetchArchivedUserSubjects } from './subjectsApi';
 import { subjectQueryKeys } from './queryKeys';
 import { useAuth } from '@/features/auth/useAuth';
+import { oneRetry, withTimeLimit } from '@/lib/recovery';
 
 /**
  * Hook to fetch active user subjects
@@ -21,12 +22,10 @@ export function useUserSubjects() {
 
   return useQuery({
     queryKey: userId ? subjectQueryKeys.user(userId) : ['subjects', 'user', 'null'],
-    queryFn: () => fetchUserSubjects(userId!),
+    queryFn: ({ signal }) => withTimeLimit(signal, limited => fetchUserSubjects(userId!, limited)),
     enabled: !!userId, // Only fetch when authenticated
     staleTime: 30_000,
-    networkMode: 'always',
-    retry: count => navigator.onLine && count < 1,
-    retryDelay: 500,
+    ...oneRetry,
     gcTime: 5 * 60 * 1000, // 5 minutes
   });
 }
@@ -42,11 +41,10 @@ export function useArchivedUserSubjects() {
 
   return useQuery({
     queryKey: userId ? subjectQueryKeys.userArchived(userId) : ['subjects', 'user', 'null', 'archived'],
-    queryFn: () => fetchArchivedUserSubjects(userId!),
+    queryFn: ({ signal }) => withTimeLimit(signal, limited => fetchArchivedUserSubjects(userId!, limited)),
     enabled: !!userId,
     staleTime: 30_000,
-    networkMode: 'always',
-    retry: false,
+    ...oneRetry,
     gcTime: 5 * 60 * 1000,
   });
 }
