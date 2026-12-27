@@ -9,6 +9,7 @@ import { supabase } from '@/integrations/supabase/client';
 import type { Database } from '@/integrations/supabase/types';
 import { subjectQueryKeys } from './queryKeys';
 import type { JoinedUserSubject } from '@/lib/subjects/mapUserSubjects';
+import { read } from '@/lib/recovery';
 
 type CatalogueSubject = Database['public']['Tables']['catalogue_subjects']['Row'];
 type UserSubject = Database['public']['Tables']['user_subjects']['Row'];
@@ -20,18 +21,13 @@ type SyllabusVersion = Database['public']['Tables']['syllabus_versions']['Row'];
  * 
  * @returns Promise resolving to array of active catalogue subjects
  */
-export async function fetchCatalogueSubjects(): Promise<CatalogueSubject[]> {
-  const { data, error } = await supabase
+export async function fetchCatalogueSubjects(signal: AbortSignal): Promise<CatalogueSubject[]> {
+  return read(supabase
     .from('catalogue_subjects')
     .select('*')
     .eq('is_active', true)
-    .order('name');
-
-  if (error) {
-    throw new Error(`Failed to fetch catalogue subjects: ${error.message}`);
-  }
-
-  return data || [];
+    .order('name')
+    .abortSignal(signal));
 }
 
 /**
@@ -41,9 +37,10 @@ export async function fetchCatalogueSubjects(): Promise<CatalogueSubject[]> {
  * @returns Promise resolving to array of joined user subject data
  */
 export async function fetchUserSubjects(
-  userId: string
+  userId: string,
+  signal: AbortSignal
 ): Promise<JoinedUserSubject[]> {
-  const { data, error } = await supabase
+  const rows = await read(supabase
     .from('user_subjects')
     .select(`
       *,
@@ -53,13 +50,10 @@ export async function fetchUserSubjects(
     .eq('user_id', userId)
     .eq('is_archived', false)
     .is('deleted_at', null)
-    .order('sort_order');
+    .order('sort_order')
+    .abortSignal(signal), userId);
 
-  if (error) {
-    throw new Error(`Failed to fetch user subjects: ${error.message}`);
-  }
-
-  return (data || []).map(row => ({
+  return rows.map(row => ({
     userSubject: row,
     catalogueSubject: row.catalogue_subjects,
     customSubject: row.custom_subjects,
@@ -73,9 +67,10 @@ export async function fetchUserSubjects(
  * @returns Promise resolving to array of joined archived user subject data
  */
 export async function fetchArchivedUserSubjects(
-  userId: string
+  userId: string,
+  signal: AbortSignal
 ): Promise<JoinedUserSubject[]> {
-  const { data, error } = await supabase
+  const rows = await read(supabase
     .from('user_subjects')
     .select(`
       *,
@@ -85,13 +80,10 @@ export async function fetchArchivedUserSubjects(
     .eq('user_id', userId)
     .eq('is_archived', true)
     .is('deleted_at', null)
-    .order('sort_order');
+    .order('sort_order')
+    .abortSignal(signal), userId);
 
-  if (error) {
-    throw new Error(`Failed to fetch archived user subjects: ${error.message}`);
-  }
-
-  return (data || []).map(row => ({
+  return rows.map(row => ({
     userSubject: row,
     catalogueSubject: row.catalogue_subjects,
     customSubject: row.custom_subjects,
