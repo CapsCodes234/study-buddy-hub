@@ -22,7 +22,9 @@ export default defineConfig(() => ({
     VitePWA({
       registerType: "prompt",
       injectRegister: false,
-      includeAssets: ["favicon.ico", "favicon.png", "icons/*.png"],
+      // The app shows only this icon, in the tab and in reminders. An installation fetches the others.
+      includeAssets: ["icons/icon-192.png"],
+      includeManifestIcons: false,
       manifest: {
         name: "Study Buddy Hub",
         short_name: "StudyBuddy",
