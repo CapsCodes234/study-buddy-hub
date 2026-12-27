@@ -283,6 +283,43 @@ test('a refused refresh hides private records and stays refused on focus and rec
   expect(asked.profiles).toBe(5);
 });
 
+test('a refused start stays closed when Retry finds no connection', async ({ page }) => {
+  await page.route(profiles, refuse(403, '42501', 'Permission denied'));
+  await visit(page, '/math');
+  const study = page.getByRole('navigation', { name: 'Study' });
+  await expect(notice(page, 'This account can’t open these records')).toBeVisible();
+  await expect(study).toHaveCount(0);
+  await page.unroute(profiles);
+  await page.route(profiles, lost);
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(notice(page, 'We couldn’t open your workspace')).toBeVisible();
+  await expect(study).toHaveCount(0);
+  await expect(page).not.toHaveTitle(/Mathematics/);
+  await page.unroute(profiles);
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(study).toBeVisible();
+  await expect(page).toHaveTitle(/Mathematics/);
+});
+
+test('a refused save hides the records but keeps the text being typed', async ({ page }) => {
+  await visit(page, '/exams?new=task');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Task title')).toBeFocused();
+  await page.keyboard.type('Practise vectors');
+  // The server's clock is ahead of the device, so it refuses a sign-in that the device still trusts.
+  await page.route(records, refuse(401, 'PGRST303', 'JWT expired'));
+  await dialog.getByRole('button', { name: 'Save task' }).click();
+  await expect(page.locator('#workspace')).toContainText('no longer accepts this sign-in');
+  await expect(page.getByText('Redo the vectors worksheet')).toBeHidden();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(dialog.getByLabel('Task title')).toHaveValue('Practise vectors');
+  await page.unroute(records);
+  await dialog.getByRole('button', { name: 'Save task' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByText('Practise vectors', { exact: true })).toBeVisible();
+});
+
 test('a pending request never shows the previous account in another tab', async ({ page, context }) => {
   const backend = await visit(page, '/settings');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

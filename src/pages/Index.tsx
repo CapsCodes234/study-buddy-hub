@@ -79,12 +79,13 @@ export default function Index() {
   const navigate = useNavigate();
   const { user, profile, profileLoading, profileRetrying, profileError, completeOnboarding, refreshProfile, signOut } = useAuth();
   const { subjects, data: selections, isPending, failureCount, error: subjectsError, refetch } = useResolvedSubjects();
-  const study = useStudy(user?.id ?? '', subjects);
+  const userId = user?.id ?? '';
+  const study = useStudy(userId, subjects);
   const topics = useMemo(() => topicsFor(study.data, subjects), [study.data, subjects]);
   const [onboardingSaving, setOnboardingSaving] = useState(false);
   const [onboardingError, setOnboardingError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
-  const [accessDenied, setAccessDenied] = useState(false);
+  const [deniedUser, setDeniedUser] = useState('');
   const offline = useOffline();
   const wasOffline = useRef(offline);
 
@@ -94,10 +95,11 @@ export default function Index() {
   const failure = describeFailure(errors);
   // Only a connection problem can leave this account's open workspace on screen.
   // A rejected refresh can still have cached data, including the name in the header and tab.
-  const restricted = failed && (accessDenied || failure !== 'connection');
-  // A network failure on Retry doesn't undo an earlier refusal. Require a successful refresh.
-  useEffect(() => { setAccessDenied(restricted); }, [restricted]);
-  const available = !!(!restricted && profile && selections && !study.missing);
+  // Loading again or a network failure on Retry doesn't undo a refusal. Only a successful refresh does.
+  const restricted = failure !== 'connection' || (!!userId && deniedUser === userId && (failed || pending));
+  useEffect(() => { setDeniedUser(restricted ? userId : ''); }, [restricted, userId]);
+  const loaded = !!(profile && selections && !study.missing);
+  const available = loaded && !restricted;
   const picking = !subjects.length && (pathname === '/' || /^\/exams\/?$/.test(pathname));
   const title = restricted ? undefined : subjects.find(subject => subject.id === pathname.split('/')[1])?.name;
   useEffect(() => {
@@ -145,10 +147,12 @@ export default function Index() {
     <main id="workspace" tabIndex={-1} className="mx-auto max-w-7xl space-y-6 px-4 py-6 focus:outline-none sm:px-6 sm:py-8 lg:px-8">
       {(failed || offline) && <WorkspaceNotice failure={offline ? 'offline' : failure} open={available}
         refreshing={refreshing} onRetry={() => void refresh()} onSignIn={() => void signInAgain()} />}
-      {available && (profile.onboarding_status !== 'completed'
-        ? <OnboardingModal open onComplete={() => onboarding(completeOnboarding)} onSignOut={() => onboarding(signOut)}
-            completing={onboardingSaving} errorMessage={onboardingError} />
-        : picking ? <>
+      {available && profile.onboarding_status !== 'completed' &&
+        <OnboardingModal open onComplete={() => onboarding(completeOnboarding)} onSignOut={() => onboarding(signOut)}
+          completing={onboardingSaving} errorMessage={onboardingError} />}
+      {/* Hidden rather than removed after a refusal, so a form that is open keeps its text. */}
+      {loaded && profile.onboarding_status === 'completed' && <div hidden={restricted} className="space-y-6">
+        {picking ? <>
           <ArchivedNotice />
           {pathname !== '/' && <Suspense fallback={<PageSkeleton />}>
             <Exams user={user.id} subjects={subjects} topics={topics} data={study.data} />
@@ -157,7 +161,8 @@ export default function Index() {
         </>
         : <Suspense fallback={<PageSkeleton />}>
             <WorkspacePage user={user.id} subjects={subjects} topics={topics} data={study.data} />
-          </Suspense>)}
+          </Suspense>}
+      </div>}
     </main>
   </div>;
 }
