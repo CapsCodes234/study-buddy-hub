@@ -1,11 +1,12 @@
 import {
   createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode,
 } from 'react';
-import type { Session, User } from '@supabase/supabase-js';
+import { isAuthRetryableFetchError, type AuthChangeEvent, type Session, type User } from '@supabase/supabase-js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import type { Database } from '@/integrations/supabase/types';
 import { subjectQueryKeys } from '@/features/subjects/queryKeys';
+import { MissingProfileError, oneRetry, read, withTimeLimit } from '@/lib/recovery';
 
 export type Profile = Database['public']['Tables']['profiles']['Row'];
 export type SignUpResult = { requiresEmailConfirmation: boolean };
@@ -16,7 +17,9 @@ export type AuthContextValue = {
   profile: Profile | null;
   loading: boolean;
   profileLoading: boolean;
-  profileError: string | null;
+  /** The second attempt is under way. */
+  profileRetrying: boolean;
+  profileError: Error | null;
   recovering: boolean;
   explicitSignOut?: boolean;
   signIn: (email: string, password: string) => Promise<void>;
@@ -31,10 +34,11 @@ export type AuthContextValue = {
 
 export const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-async function fetchProfile(userId: string): Promise<Profile> {
-  const { data, error } = await supabase.from('profiles').select('*').eq('user_id', userId).single();
-  if (error) throw error;
-  return data;
+async function fetchProfile(userId: string, signal: AbortSignal): Promise<Profile> {
+  const profile = await read(supabase.from('profiles').select('*').eq('user_id', userId)
+    .abortSignal(signal).maybeSingle(), userId);
+  if (!profile) throw new MissingProfileError('This account has no profile.');
+  return profile;
 }
 
 async function signIn(email: string, password: string) {
@@ -69,6 +73,7 @@ async function signOut() {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const [unverified, setUnverified] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const currentId = useRef<string | null>(null);
   const explicit = useRef(false);
@@ -77,17 +82,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const userId = session?.user.id;
   const profile = useQuery({
     queryKey: ['profile', userId],
-    queryFn: () => fetchProfile(userId!),
+    queryFn: ({ signal }) => withTimeLimit(signal, limited => fetchProfile(userId!, limited)),
     enabled: !!userId,
-    networkMode: 'always',
-    retry: false,
     staleTime: 60_000,
+    ...oneRetry,
   });
 
   useEffect(() => {
     // INITIAL_SESSION, sign-in and token refresh share a single ordered source.
     // An independent getSession request could overwrite a newer auth event.
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, next) => {
+    const apply = (event: AuthChangeEvent, next: Session | null) => {
       const before = currentId.current;
       const after = next?.user.id ?? null;
       currentId.current = after;
@@ -102,10 +106,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (event === 'PASSWORD_RECOVERY') setRecovering(true);
       else if (!next || before !== after) setRecovering(false);
       setSession(next);
+      setUnverified(false);
       setLoading(false);
+    };
+    let latest = 0;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, next) => {
+      const current = ++latest;
+      if (event !== 'INITIAL_SESSION' || next) return apply(event, next);
+      // A guest arrives here, and so does a student whose saved sign-in can't be renewed right now.
+      // The second is still signed in, so the guest pages would be wrong. The client keeps trying.
+      const check = supabase.auth.getSession().then(({ error }) => isAuthRetryableFetchError(error), () => false);
+      void check.then(saved => {
+        if (current !== latest) return;
+        if (saved) setUnverified(true);
+        else apply(event, null);
+      });
     });
-    return () => subscription.unsubscribe();
+    return () => { latest = 0; subscription.unsubscribe(); };
   }, [client]);
+
+  useEffect(() => {
+    if (!unverified) return;
+    // The client can wait more than a minute before it tries again. A new start does so at once.
+    const restart = () => window.location.reload();
+    window.addEventListener('online', restart);
+    return () => window.removeEventListener('online', restart);
+  }, [unverified]);
 
   useEffect(() => {
     if (loading || !('caches' in window)) return;
@@ -144,7 +170,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     session, user: session?.user ?? null, loading, recovering,
     profile: profile.data ?? null,
     profileLoading: !!userId && profile.isPending,
-    profileError: profile.isError ? 'We couldn’t load your profile. Check your connection and retry.' : null,
+    profileRetrying: profile.isPending && profile.failureCount > 0,
+    profileError: profile.error,
     signIn, signUp, explicitSignOut, requestReset, updatePassword,
     signOut: async () => {
       explicit.current = true;
@@ -156,13 +183,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await signOut();
       } finally { explicit.current = false; }
     },
-    refreshProfile: async () => userId ? (await refetch()).data ?? null : null,
+    refreshProfile: async () => userId ? (await refetch({ cancelRefetch: false })).data ?? null : null,
     updateName: (name) => updateProfile({ display_name: name.trim() || null }),
     completeOnboarding: () => updateProfile({
       onboarding_status: 'completed',
       onboarding_completed_at: new Date().toISOString(),
     }),
-  }), [session, loading, recovering, explicitSignOut, profile.data, profile.isPending, profile.isError,
+  }), [session, loading, recovering, explicitSignOut, profile.data, profile.isPending, profile.error, profile.failureCount,
     updatePassword, userId, refetch, updateProfile]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
