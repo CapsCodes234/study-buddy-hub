@@ -129,9 +129,14 @@ test('says when opening takes long and still opens with the first answer', async
   await page.route(profiles, async route => { await answered; await route.fallback(); });
   await page.clock.install();
   await visit(page, '/');
-  await expect(page.getByRole('status')).toHaveText('Opening Study Buddy Hub…');
+  const status = page.getByRole('status');
+  const long = 'This is taking longer than usual. Check your connection.';
+  await expect(status).toHaveText('Opening Study Buddy Hub…');
   await page.clock.runFor(10_500);
-  await expect(page.getByRole('status')).toHaveText('This is taking longer than usual. Check your connection.');
+  await expect(status).toHaveText(long);
+  // Several loading screens follow one another. The last one, which asks for the records, doesn't start over.
+  await expect.poll(() => asked.weekly_reflections).toBe(1);
+  expect(await status.textContent()).toBe(long);
   answer();
   await expect(welcome(page)).toBeVisible();
   expect(asked).toEqual(each(1));
@@ -193,8 +198,9 @@ test('a new student gets the welcome and the catalogue after failed first reques
 
 test('a saved sign-in that can’t be renewed is not shown as signed out', async ({ page }) => {
   let down = true;
+  let renewals = 0;
   await new Backend({ tables: returningStudent() }).attach(page);
-  await page.route(api + '/auth/v1/token*', route => down ? lost(route) : route.fallback());
+  await page.route(api + '/auth/v1/token*', route => { renewals++; return down ? lost(route) : route.fallback(); });
   await page.addInitScript(() => {
     if (sessionStorage.getItem('fixture-expired')) return;
     const key = Object.keys(localStorage).find(name => name.endsWith('-auth-token'));
@@ -203,6 +209,7 @@ test('a saved sign-in that can’t be renewed is not shown as signed out', async
   });
   await page.clock.install();
   await page.goto('/');
+  await expect.poll(() => renewals).toBeGreaterThan(0);
   await pass(page, 40);
   await expect(page.getByRole('status')).toHaveText('This is taking longer than usual. Check your connection.');
   await expect(page.getByRole('heading')).toHaveCount(0);
