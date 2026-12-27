@@ -30,9 +30,9 @@ The [rules for each kind of failure](https://github.com/CapsCodes234/study-buddy
 
 | Measured in Edge with local copies of both versions | v1.2.1 | v1.2.2 |
 | --- | ---: | ---: |
-| First visit | 95 requests, 3,127,666 B | 71 requests, 614,937 B |
+| First visit | 95 requests, 3,127,666 B | 71 requests, 614,962 B |
 | Of which icons | 2,592,141 B | 92,469 B |
-| Stored on the device for offline use | 71 files, 2,595,207 B | 48 files, 1,087,291 B |
+| Stored on the device for offline use | 71 files, 2,595,207 B | 48 files, 1,087,351 B |
 
 - **Problem:** The app icon was a 1 MB file that every first visit loaded twice. The app also stored 23 pictures on each device but showed only one.
 - **Change:** Smaller icon files with the same dimensions, and only the one that is shown gets stored.
