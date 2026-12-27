@@ -134,48 +134,6 @@ export async function findArchivedUserSubjectByCatalogueId(
 }
 
 /**
- * Find an archived user subject by custom subject ID
- * 
- * @param userId - The user ID
- * @param customSubjectId - The custom subject ID
- * @returns Promise resolving to the archived user subject or null
- */
-export async function findArchivedUserSubjectByCustomId(
-  userId: string,
-  customSubjectId: string
-): Promise<JoinedUserSubject | null> {
-  const { data, error } = await supabase
-    .from('user_subjects')
-    .select(`
-      *,
-      catalogue_subjects (*),
-      custom_subjects (*)
-    `)
-    .eq('user_id', userId)
-    .eq('custom_subject_id', customSubjectId)
-    .eq('is_archived', true)
-    .is('deleted_at', null)
-    .maybeSingle();
-
-  if (error) {
-    if (error.code === 'PGRST116') {
-      return null;
-    }
-    throw new Error(`Failed to find archived user subject: ${error.message}`);
-  }
-
-  if (!data) {
-    return null;
-  }
-
-  return {
-    userSubject: data,
-    catalogueSubject: data.catalogue_subjects,
-    customSubject: data.custom_subjects,
-  };
-}
-
-/**
  * Fetch active syllabus version for a catalogue subject
  * 
  * @param catalogueSubjectId - The catalogue subject ID
