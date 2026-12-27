@@ -49,8 +49,8 @@ export async function read<T>(query: Query<T>, owner?: string): Promise<T> {
 const timeLimit = 15_000;
 
 /**
- * Ends a small read that gets no answer. Pages of study records have no limit, because a slow
- * connection may need longer for them.
+ * Ends a small read that gets no answer. Pages of study records and the catalogue have no limit,
+ * because a slow connection may need longer for them.
  */
 export function withTimeLimit<T>(signal: AbortSignal, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
   // AbortSignal.any would join both signals, but Safari has it only since 17.4.

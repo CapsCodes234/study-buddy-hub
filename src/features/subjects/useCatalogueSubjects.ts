@@ -9,7 +9,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { fetchCatalogueSubjects } from './subjectsApi';
 import { subjectQueryKeys } from './queryKeys';
-import { oneRetry, withTimeLimit } from '@/lib/recovery';
+import { oneRetry } from '@/lib/recovery';
 
 /**
  * Hook to fetch active catalogue subjects
@@ -19,7 +19,7 @@ import { oneRetry, withTimeLimit } from '@/lib/recovery';
 export function useCatalogueSubjects() {
   return useQuery({
     queryKey: subjectQueryKeys.catalogue(),
-    queryFn: ({ signal }) => withTimeLimit(signal, fetchCatalogueSubjects),
+    queryFn: ({ signal }) => fetchCatalogueSubjects(signal),
     staleTime: 5 * 60 * 1000, // 5 minutes
     gcTime: 10 * 60 * 1000, // 10 minutes
     ...oneRetry,
