@@ -1,10 +1,10 @@
 import { courseInfo, courseLabel } from '@/features/subjects/catalogue';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
-import { RefreshCw, WifiOff } from 'lucide-react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Header } from '@/components/layout/Header';
 import { SubjectTabs } from '@/components/layout/SubjectTabs';
 import { OnboardingModal } from '@/components/layout/OnboardingModal';
+import { WorkspaceNotice } from '@/components/layout/WorkspaceNotice';
 import { SubjectSelectionGate } from '@/components/subjects/SubjectSelectionGate';
 import { AuthLoadingScreen } from '@/components/auth/AuthLoadingScreen';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,8 @@ import { useResolvedSubjects } from '@/features/subjects/useResolvedSubjects';
 import { useArchivedUserSubjects } from '@/features/subjects/useUserSubjects';
 import { topicsFor, type Workspace } from '@/features/study/model';
 import { useStudy } from '@/features/study/useStudy';
+import { describeFailure } from '@/lib/recovery';
+import { useOffline } from '@/lib/useOffline';
 
 const Dashboard = lazy(() => import('@/components/dashboard/Dashboard'));
 const Settings = lazy(() => import('@/components/settings/Settings'));
@@ -74,25 +76,20 @@ function WorkspacePage(props: Workspace) {
 export default function Index() {
   const { pathname, hash, search } = useLocation();
   const previousPath = useRef(pathname);
-  const { user, profile, profileLoading, profileError, completeOnboarding, refreshProfile, signOut } = useAuth();
-  const { subjects, data: selections, isPending, isError, refetch } = useResolvedSubjects();
+  const navigate = useNavigate();
+  const { user, profile, profileLoading, profileRetrying, profileError, completeOnboarding, refreshProfile, signOut } = useAuth();
+  const { subjects, data: selections, isPending, failureCount, error: subjectsError, refetch } = useResolvedSubjects();
   const study = useStudy(user?.id ?? '', subjects);
   const topics = useMemo(() => topicsFor(study.data, subjects), [study.data, subjects]);
   const [onboardingSaving, setOnboardingSaving] = useState(false);
   const [onboardingError, setOnboardingError] = useState('');
-  const [offline, setOffline] = useState(() => !navigator.onLine);
-  useEffect(() => {
-    const update = () => setOffline(!navigator.onLine);
-    window.addEventListener('online', update);
-    window.addEventListener('offline', update);
-    return () => {
-      window.removeEventListener('online', update);
-      window.removeEventListener('offline', update);
-    };
-  }, []);
+  const [refreshing, setRefreshing] = useState(false);
+  const offline = useOffline();
+  const wasOffline = useRef(offline);
 
   const pending = !user || profileLoading || isPending || study.pending;
-  const failed = Boolean(profileError || isError || study.failed);
+  const errors = [profileError, subjectsError, ...study.errors].filter(error => !!error);
+  const failed = errors.length > 0;
   const available = !!(profile && selections && !study.missing);
   const picking = !subjects.length && (pathname === '/' || /^\/exams\/?$/.test(pathname));
   const title = subjects.find(subject => subject.id === pathname.split('/')[1])?.name;
@@ -106,9 +103,22 @@ export default function Index() {
     previousPath.current = pathname;
   }, [pathname, pending, hash, search]);
 
-  if (pending) return <AuthLoadingScreen />;
-  function retry() {
-    void Promise.all([refreshProfile(), refetch(), study.refresh()]);
+  async function refresh() {
+    if (refreshing) return;
+    setRefreshing(true);
+    await Promise.all([refreshProfile(), refetch(), study.refresh()]);
+    setRefreshing(false);
+  }
+  useEffect(() => {
+    // Whatever failed without a connection loads once when the device is back online.
+    if (wasOffline.current && !offline && failed) void refresh();
+    wasOffline.current = offline;
+  });
+
+  if (pending) return <AuthLoadingScreen retrying={profileRetrying || (isPending && failureCount > 0) || study.retrying} />;
+  async function signInAgain() {
+    await signOut().catch(() => undefined);
+    navigate('/login', { replace: true });
   }
   async function onboarding(action: () => Promise<unknown>) {
     if (onboardingSaving) return;
@@ -126,15 +136,8 @@ export default function Index() {
   return <div className="min-h-screen bg-background">
     <Header subjects={subjects} />
     <main id="workspace" tabIndex={-1} className="mx-auto max-w-7xl space-y-6 px-4 py-6 focus:outline-none sm:px-6 sm:py-8 lg:px-8">
-      {(failed || offline) && <section role="alert" className="panel flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <WifiOff aria-hidden className="mt-0.5 size-5 shrink-0" />
-          <div><h2 className="font-semibold">{offline ? 'You’re offline' : 'We couldn’t refresh your workspace'}</h2>
-          <p className="text-sm text-muted-foreground">{available ? 'These records may be out of date. ' : ''}
-            Check your connection and retry before making changes.</p></div>
-        </div>
-        <Button onClick={retry} variant="outline"><RefreshCw />Retry</Button>
-      </section>}
+      {(failed || offline) && <WorkspaceNotice failure={offline ? 'offline' : describeFailure(errors)} open={available}
+        refreshing={refreshing} onRetry={() => void refresh()} onSignIn={() => void signInAgain()} />}
       {available && (profile.onboarding_status !== 'completed'
         ? <OnboardingModal open onComplete={() => onboarding(completeOnboarding)} onSignOut={() => onboarding(signOut)}
             completing={onboardingSaving} errorMessage={onboardingError} />
