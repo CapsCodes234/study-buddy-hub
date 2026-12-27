@@ -29,7 +29,7 @@ No test needed a second try.
 ## Not checked
 
 - **The migration on the hosted project.** The Supabase CLI applied it to a local database that already had the other 21 migrations, on 26 December 2026. That wasn't repeated.
-- **Real push messages from the hosted project.** No device is connected there. "Showed" above means that the browser reported the notification, not that a person saw it.
+- **Real push messages from the hosted project.** None was sent for these checks. "Showed" above means that the browser reported the notification, not that a person saw it.
 - **Phones, tablets, lock screens and a browser that is fully closed.** No physical device was used.
 - **Safari and Firefox.** The checks ran in Edge, and in Chrome on CI.
 
