@@ -1,5 +1,6 @@
 import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
+import { isIos, runsInstalled } from '@/lib/install';
 import type { Tables } from '@/integrations/supabase/types';
 
 type Device = {id: string; label: string; seen: string};
@@ -14,10 +15,7 @@ const cacheName = 'sbh-device-v1';
 const slot = '/__sbh-reminder-binding';
 
 export function permission() {
-  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  if (ios && !(navigator as Navigator & {standalone?: boolean}).standalone &&
-      !window.matchMedia('(display-mode: standalone)').matches) return 'install';
+  if (isIos() && !runsInstalled()) return 'install';
   if (!window.isSecureContext || !('serviceWorker' in navigator) || !('caches' in window) ||
       !('PushManager' in window) || !('Notification' in window) ||
       typeof Notification.requestPermission !== 'function') return 'unsupported';

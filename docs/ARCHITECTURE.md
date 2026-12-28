@@ -12,7 +12,7 @@ Study Buddy Hub is a React and TypeScript single-page app. Vercel serves the bui
 | Stages and long syllabuses | Outcomes keep their stage and page. The chapter list resolves the page first, then opens the chapter | [Academic stages](releases/v1.2/V1_2_ACADEMIC_STAGES.md) |
 | Catalogue | Cambridge subject names and codes only. Students supply their own outcomes | [Catalogue](releases/v1.2/V1_2_CATALOGUE.md) |
 | Reminders | A database job runs each minute and calls the function only when something is due. One alert covers everything due on a device and never names a subject or task | [Reminders](REMINDERS.md), [notification design](releases/v1.2/V1_2_NOTIFICATION_ARCHITECTURE.md) |
-| Installed app | The shell works offline, study records don't. An update waits until the student accepts it | [Caching](architecture/V1_1.md#caching-and-recovery) |
+| Installed app | The shell works offline, study records don't. An update waits until the student accepts it. `src/lib/install.ts` holds the browser's installation offer for the welcome page and Settings | [Caching](architecture/V1_1.md#caching-and-recovery) |
 | Backups | Encrypted exports that the owner makes and tests | [Backup and recovery](BACKUP_AND_RECOVERY.md) |
 
 ## Rules that must hold

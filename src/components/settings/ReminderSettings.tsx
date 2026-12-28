@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Smartphone } from 'lucide-react';
+import { Bell, Download, Smartphone } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { install, runsInstalled, useInstall } from '@/lib/install';
 import {
   connectDevice, getDevices, getPreferences, permission, removeDevice, ReminderError, savePreferences,
   testDevice, type Preferences,
@@ -57,12 +58,26 @@ function ConnectButton({disabled, onConnect}: {disabled: boolean; onConnect: () 
 }
 
 function Installation() {
+  const {offer, installed} = useInstall();
+  const [result, setResult] = useState('');
+  const summary = useRef<HTMLElement>(null);
+  async function start() {
+    const outcome = await install();
+    setResult(outcome === 'accepted' ? '' : outcome === 'dismissed'
+      ? 'Not installed. You can still install it from the browser’s menu.'
+      : 'The browser couldn’t open its installation window. Use the steps below.');
+    // The button is gone now, because each offer from the browser works once.
+    summary.current?.focus();
+  }
+  const status = runsInstalled() ? 'You’re using the installed app.' : installed ? 'The app is installed on this device.' : result;
   return <details className="text-sm">
-    <summary className="cursor-pointer py-3 font-medium text-primary">Install on a phone, tablet or computer</summary>
+    <summary ref={summary} className="cursor-pointer py-3 font-medium text-primary">Install on a phone, tablet or computer</summary>
+    {offer && !runsInstalled() && <Button type="button" className="mb-3 h-11" onClick={() => void start()}><Download aria-hidden />Install app</Button>}
+    <p role="status" className={status && 'mb-3'}>{status}</p>
     <ul className="list-disc space-y-2 pl-5 leading-relaxed">
       <li><strong>Android</strong> · Open the browser menu and choose Install app or Add to Home screen.</li>
-      <li><strong>iPhone or iPad</strong> · In Safari use Share, then Add to Home Screen. Open it from that icon. Reminders need iOS or iPadOS 16.4 or later.</li>
-      <li><strong>Desktop</strong> · Choose the install icon in the address bar or the browser’s app menu if available.</li>
+      <li><strong>iPhone or iPad</strong> · Use Share, then Add to Home Screen. If it’s missing, open this site in Safari. Open the app from its new icon. Reminders need iOS or iPadOS 16.4 or later.</li>
+      <li><strong>Desktop</strong> · In Chrome or Edge, choose the install icon in the address bar or Install in the browser’s menu. In Safari on a Mac, choose File, then Add to Dock.</li>
     </ul>
     <p className="mt-3">Sign in and return to Settings to connect. You need internet to load and save study records. Save your work before choosing Update now.</p>
   </details>;
