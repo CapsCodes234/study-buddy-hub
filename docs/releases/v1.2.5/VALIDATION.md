@@ -20,7 +20,9 @@ Five faults were put into the code on purpose. The tests caught four. The fifth,
 
 ## Failed runs
 
-Three full or partial local runs had failures before the clean one. They hit different tests each time, all by passing a time limit, while other programs used the computer or several suites ran at once. The affected tests passed 10 of 10 repeats on both v1.2.4 and v1.2.5, except the password test, which passed in the next full run. One further failure was a missing function in the made-up backend, now added.
+Three local runs had failures before the clean one: one of the new tests only, and two of the whole suite. They hit different tests each time, all by passing a time limit, while other programs used the computer or several suites ran at once. The two tests that failed in the first whole run then passed five repeats each on both v1.2.4 and v1.2.5. The others passed in the next run. A unit test of the welcome page also passed its time limit once, in the same situation.
+
+One further failure was a missing function in the made-up backend, now added.
 
 ## Not checked
 
