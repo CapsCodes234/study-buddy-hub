@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(122);
+select plan(133);
 
 -- Two students. The first has a chapter with a subtopic, a second chapter and an outcome without a chapter.
 insert into auth.users(id,email,aud,role,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
@@ -15,19 +15,45 @@ select ('20000000-0000-4000-9000-0000000000'||n)::uuid, '00000000-0000-4000-9000
   ('20000000-0000-4000-9000-0000000000'||p)::uuid, t, 'Made up '||n
 from (values ('10',null,'topic'),('11','10','subtopic'),('12','11','learning_outcome'),('13','10','learning_outcome'),
   ('20',null,'topic'),('21','20','learning_outcome'),('30',null,'learning_outcome')) v(n,p,t);
-insert into public.custom_syllabus_nodes(id,user_id,user_subject_id,node_type,title)
-values ('20000000-0000-4000-9000-000000000090','00000000-0000-4000-9000-000000000002','10000000-0000-4000-9000-000000000002','learning_outcome','Other');
 
+-- The second student has records of every kind from start to finish: 45 days in a row up to today, 12 confident outcomes
+-- in a complete chapter, 6 papers and the achievements of all that. Whatever forgets whose records it reads shows it.
+insert into public.custom_syllabus_nodes(id,user_id,user_subject_id,parent_id,node_type,title)
+select ('20000000-0000-4000-9000-0000000001'||lpad(n::text,2,'0'))::uuid,'00000000-0000-4000-9000-000000000002','10000000-0000-4000-9000-000000000002',
+  case when n>0 then '20000000-0000-4000-9000-000000000100'::uuid end, case when n>0 then 'learning_outcome' else 'topic' end,'Other '||n from generate_series(0,12) n;
+insert into public.user_syllabus_progress(user_id,user_subject_id,custom_syllabus_node_id,confidence_status,last_reviewed_at)
+select user_id,user_subject_id,id,'green',now()-interval '1 hour' from public.custom_syllabus_nodes where title like 'Other %' and node_type='learning_outcome';
+insert into public.paper_attempts(user_id,user_subject_id,client_operation_id,component_name_snapshot,score,max_marks,created_at)
+select '00000000-0000-4000-9000-000000000002','10000000-0000-4000-9000-000000000002',gen_random_uuid(),'Other paper',50,75,now()-n*interval '1 day' from generate_series(1,6) n;
+insert into public.activity_events(user_id,event_type,study_date,occurred_at)
+select '00000000-0000-4000-9000-000000000002','study_day',(now() at time zone 'UTC')::date-n,now()-n*interval '1 day' from generate_series(0,44) n;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-9000-000000000002',true);
+create temp table other_before as select public.study_summary() as summary;
+
+-- All helpers leave the second student alone.
 create function public.t_days(n int default 1) returns bigint language sql security definer as $$
   select count(*) from public.activity_events where user_id=('00000000-0000-4000-9000-00000000000'||n)::uuid $$;
+create function public.t_other() returns text language sql security definer as $$
+  select md5(string_agg(row,'' order by row)) from (
+    select e::text from public.activity_events e where user_id='00000000-0000-4000-9000-000000000002'
+    union all select m::text from public.user_milestones m where user_id='00000000-0000-4000-9000-000000000002'
+    union all select p::text from public.user_syllabus_progress p where user_id='00000000-0000-4000-9000-000000000002'
+    union all select a::text from public.paper_attempts a where user_id='00000000-0000-4000-9000-000000000002') r(row) $$;
+create temp table other_rows as select public.t_other() as mark;
+grant select on other_before, other_rows to authenticated;
 -- Forgets the recorded days and pretends there were some: t_past(3,1) is three days that end yesterday.
 create function public.t_past(length int default 0, ago int default 1) returns void language sql security definer as $$
-  delete from public.activity_events;
-  insert into public.activity_events(user_id,event_type,study_date) select '00000000-0000-4000-9000-000000000001','study_day',
-    private.study_date('UTC')-ago-i from generate_series(0,length-1) i $$;
+  delete from public.activity_events where user_id='00000000-0000-4000-9000-000000000001';
+  insert into public.activity_events(user_id,event_type,study_date,occurred_at) select '00000000-0000-4000-9000-000000000001','study_day',
+    (now() at time zone 'UTC')::date-ago-i,now()-(ago+i)*interval '1 day' from generate_series(0,length-1) i $$;
+create function public.t_forget(milestones boolean default true, work boolean default false) returns void language sql security definer as $$
+  delete from public.user_milestones where user_id='00000000-0000-4000-9000-000000000001' and milestones;
+  delete from public.user_syllabus_progress where user_id='00000000-0000-4000-9000-000000000001' and work;
+  delete from public.paper_attempts where user_id='00000000-0000-4000-9000-000000000001' and work;
+  delete from public.activity_events where user_id='00000000-0000-4000-9000-000000000001' and work $$;
 create function public.t_codes() returns text language sql security definer as $$
   select coalesce(string_agg(milestone_code,' ' order by milestone_code),'') from public.user_milestones
-  where user_id='00000000-0000-4000-9000-000000000001' and milestone_code<>'start' $$;
+  where user_id='00000000-0000-4000-9000-000000000001' $$;
 -- Saves a rating from the version that is stored now, as the app does.
 create function public.t_rate(node text, status text, op uuid default gen_random_uuid()) returns text language sql as $$
   select confidence_status from public.set_syllabus_progress('10000000-0000-4000-9000-000000000001',null,
@@ -35,64 +61,76 @@ create function public.t_rate(node text, status text, op uuid default gen_random
     (select version from public.user_syllabus_progress where custom_syllabus_node_id=('20000000-0000-4000-9000-0000000000'||node)::uuid),op) $$;
 create function public.t_finish(done boolean) returns void language sql as $$
   select public.set_planner_completion(id,version,done) from public.calendar_events where title='Task' $$;
-create function public.t_paper(op uuid) returns void language sql as $$
+create function public.t_paper(op uuid default gen_random_uuid()) returns void language sql as $$
   insert into public.paper_attempts(user_id,user_subject_id,client_operation_id,component_name_snapshot,score,max_marks)
   values (auth.uid(),'10000000-0000-4000-9000-000000000001',op,'Paper 1',0,75) $$;
-
--- A device that asks for these achievements. Without codes it only looks on.
-create function public.t_take(variadic codes text[] default '{}') returns jsonb language sql as $$ select public.take_milestones(codes,null)->'fresh' $$;
--- A device that asks for everything that waits.
-create function public.t_all() returns jsonb language plpgsql as $$ begin
-  perform public.t_take();
-  return public.take_milestones(array(select jsonb_array_elements_text(public.study_summary('UTC')->'waiting')),null)->'fresh'; end $$;
 create function public.t_admin(command text) returns void language plpgsql security definer as $$ begin execute command; end $$;
+
+-- One test is one transaction, so every save in it has the same time. This lets a minute pass for what is stored.
+create function public.t_later() returns void language sql security definer as $$
+  update public.activity_events set occurred_at=occurred_at-interval '1 minute' where user_id='00000000-0000-4000-9000-000000000001';
+  update public.user_milestones set achieved_at=achieved_at-interval '1 minute' where user_id='00000000-0000-4000-9000-000000000001';
+  update public.user_syllabus_progress set last_reviewed_at=last_reviewed_at-interval '1 minute' where user_id='00000000-0000-4000-9000-000000000001';
+  update public.paper_attempts set created_at=created_at-interval '1 minute' where user_id='00000000-0000-4000-9000-000000000001' $$;
+-- What the app would celebrate for the save that was just made: the achievements that carry its time.
+create function public.t_new() returns text language sql as $$
+  select coalesce(string_agg(key,' ' order by key),'') from jsonb_each_text(public.study_summary()->'milestones') where value::timestamptz=now() $$;
+-- The zone that the app sends with a request.
+create function public.t_zone(zone text) returns void language sql as $$
+  select set_config('request.headers',json_build_object('x-time-zone',zone)::text,true) $$;
+create function public.t_date(zone text, at timestamptz) returns date language plpgsql as $$
+  begin perform public.t_zone(zone); return private.study_date(at); end $$;
+create function public.t_headers(headers text) returns date language plpgsql as $$
+  begin perform set_config('request.headers',headers,true); return private.study_date('2026-12-28 12:00+00'); end $$;
 
 -- Permissions
 select ok(not has_table_privilege('authenticated','public.activity_events','insert,update,delete'),'students cannot write study days');
 select ok(not has_table_privilege('authenticated','public.user_milestones','insert,update,delete'),'students cannot write achievements');
-select ok(not has_function_privilege('anon','public.study_summary(text)','execute')
-  and not has_function_privilege('anon','public.take_milestones(text[],uuid)','execute'),'guests cannot call either function');
-select ok(has_function_privilege('authenticated','public.study_summary(text)','execute')
-  and has_function_privilege('authenticated','public.take_milestones(text[],uuid)','execute'),'students can call both');
-select ok(not has_function_privilege('authenticated','private.study_date(text,timestamptz)','execute')
+select ok(not has_function_privilege('anon','public.study_summary()','execute')
+  and not has_function_privilege('anon','private.study_summary()','execute'),'guests cannot ask for a summary');
+select ok(has_function_privilege('authenticated','public.study_summary()','execute'),'students can');
+select ok(not has_function_privilege('authenticated','private.study_date(timestamptz)','execute')
   and not has_function_privilege('authenticated','private.record_study_day()','execute')
-  and not has_function_privilege('authenticated','private.begin_milestones()','execute')
-  and not has_function_privilege('authenticated','private.lock_study(uuid)','execute')
-  and not has_function_privilege('authenticated','private.reached_milestones(uuid)','execute')
-  and not has_function_privilege('authenticated','private.start_milestones(uuid)','execute')
-  and not has_function_privilege('authenticated','private.record_streaks(uuid)','execute'),'the rest stays internal');
-select is((select count(*)::int from pg_proc where pronamespace='private'::regnamespace
-  and proname in ('study_date','lock_study','reached_milestones','start_milestones','record_streaks','begin_milestones','record_study_day','study_summary','take_milestones')
-  and proconfig @> array['search_path=""']),9,'every function has an empty search path');
+  and not has_function_privilege('authenticated','private.reached_milestones(uuid)','execute'),'the rest stays internal');
+select is((select count(*)::int from pg_proc where pronamespace in ('private'::regnamespace,'public'::regnamespace)
+  and proname in ('study_date','record_study_day','reached_milestones','study_summary') and proconfig @> array['search_path=""']),5,'every function has an empty search path');
+select is((select string_agg(oid::regprocedure::text,' ') from pg_proc where pronamespace='public'::regnamespace and proname ~ 'study_summary|milestones'),
+  'study_summary()','the app has one function, and it takes nothing that could be wrong');
 
 -- Local dates
-select is(private.study_date('America/New_York','2027-01-01 04:59:59+00'),'2026-12-31'::date,'one second before midnight, and the year');
-select is(private.study_date('America/New_York','2027-01-01 05:00:00+00'),'2027-01-01'::date,'midnight');
-select is(private.study_date('Europe/London','2027-03-27 23:30+00'),'2027-03-27'::date,'before the clocks go forward');
-select is(private.study_date('Europe/London','2027-03-28 23:30+00'),'2027-03-29'::date,'and after');
-select is(private.study_date('Europe/London','2027-10-30 23:30+00'),'2027-10-31'::date,'before the clocks go back');
-select is(private.study_date('Europe/London','2027-10-31 23:30+00'),'2027-10-31'::date,'and after, a day of 25 hours');
-select is(private.study_date('Africa/Accra','2028-02-29 12:00+00'),'2028-02-29'::date,'a leap day');
-select is(private.study_date('Pacific/Kiritimati','2026-12-28 10:00+00'),'2026-12-29'::date,'14 hours ahead');
-select is(private.study_date('Etc/GMT+12','2026-12-28 11:59+00'),'2026-12-27'::date,'12 hours behind');
-select is(private.study_date('Nowhere/Land','2026-12-28 23:59+00'),'2026-12-28'::date,'an unknown zone falls back to UTC');
-select is(private.study_date('XXX-100','2026-12-28 12:00+00'),'2026-12-28'::date,'an invented offset cannot move the date');
-select is(private.study_date('XXX100','2026-12-28 12:00+00'),'2026-12-28'::date,'in either direction');
-select is(private.study_date(null,'2026-12-28 12:00+00'),'2026-12-28'::date,'nor can a missing one');
+select is(public.t_date('America/New_York','2027-01-01 04:59:59+00'),'2026-12-31'::date,'one second before midnight, and the year');
+select is(public.t_date('America/New_York','2027-01-01 05:00:00+00'),'2027-01-01'::date,'midnight');
+select is(public.t_date('Europe/London','2027-03-27 23:30+00'),'2027-03-27'::date,'before the clocks go forward');
+select is(public.t_date('Europe/London','2027-03-28 23:30+00'),'2027-03-29'::date,'and after');
+select is(public.t_date('Europe/London','2027-10-30 23:30+00'),'2027-10-31'::date,'before the clocks go back');
+select is(public.t_date('Europe/London','2027-10-31 23:30+00'),'2027-10-31'::date,'and after, a day of 25 hours');
+select is(public.t_date('Africa/Accra','2028-02-29 12:00+00'),'2028-02-29'::date,'a leap day');
+select is(public.t_date('Asia/Calcutta','2026-12-28 18:30+00'),'2026-12-29'::date,'an older name of a zone');
+select is(public.t_date('Pacific/Kiritimati','2026-12-28 10:00+00'),'2026-12-29'::date,'14 hours ahead');
+select is(public.t_date('Etc/GMT+12','2026-12-28 11:59+00'),'2026-12-27'::date,'12 hours behind');
+select is(public.t_date('Nowhere/Land','2026-12-28 23:59+00'),'2026-12-28'::date,'an unknown zone falls back to UTC');
+select is(public.t_date('XXX-100','2026-12-28 12:00+00'),'2026-12-28'::date,'an invented offset cannot move the date');
+select is(public.t_date('XXX100','2026-12-28 12:00+00'),'2026-12-28'::date,'in either direction');
+select is(public.t_date(null,'2026-12-28 12:00+00'),'2026-12-28'::date,'nor can a missing one');
+select is(public.t_date('','2026-12-28 12:00+00'),'2026-12-28'::date,'an empty one');
+select is(public.t_date(repeat('Europe/',20000),'2026-12-28 12:00+00'),'2026-12-28'::date,'a very long one');
+select is(public.t_headers(headers),'2026-12-28'::date,'or headers that are '||what)
+from (values ('','empty'),('nonsense','not readable'),('[1]','a list'),('5','a number'),('null','null'),('{}','without a zone')) h(headers,what);
+select public.t_zone('UTC');
 
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9000-000000000001',true);
 set local role authenticated;
 select throws_ok($$insert into public.activity_events(user_id,event_type,study_date) values (auth.uid(),'study_day',current_date)$$,'42501',null,'a student cannot add a day');
 select throws_ok($$insert into public.user_milestones(user_id,milestone_code) values (auth.uid(),'streak:100')$$,'42501',null,'or an achievement');
-select is(public.study_summary('UTC') - 'today','{"current":0,"best":0,"total":0,"days":[],"started":false,"waiting":[],"milestones":[]}'::jsonb,'a new student starts empty');
-select is(public.take_milestones('{}',null),'{"fresh":[]}'::jsonb,'and has nothing to celebrate');
+select is(public.study_summary() - 'today','{"current":0,"best":0,"total":0,"days":[],"milestones":{}}'::jsonb,'a new student starts empty, beside one with many records');
 
 -- What counts
 select is(public.t_rate('12','red','40000000-0000-4000-9000-000000000001'),'red','a first rating is saved');
 select is(public.t_days(),1::bigint,'and counts');
-select is((select entity_type||' '||(study_date=(now() at time zone 'UTC')::date)||' '||(occurred_at=now()) from public.activity_events),'rating true true','with the date and time of the server');
+select is((select entity_type||' '||(study_date=(now() at time zone 'UTC')::date)||' '||(occurred_at=now())||' '||(entity_id=(select id from public.user_syllabus_progress))
+  from public.activity_events),'rating true true true','with the date and time of the server');
 select public.t_rate('12','amber');
-select public.t_paper(gen_random_uuid());
+select public.t_paper();
 select is(public.t_days(),1::bigint,'more work on the same day is one day');
 select public.t_past();
 select public.t_rate('12','amber');
@@ -133,23 +171,28 @@ update public.user_syllabus_progress set confidence_status='amber' where custom_
 select is(public.t_days(),0::bigint,'work done without the student does not count');
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9000-000000000001',true);
 
+-- A problem with motivation never costs the student work
 create function public.t_fail() returns trigger language plpgsql as $$ begin raise exception 'broken'; end $$;
 create trigger t_fail before insert on public.activity_events for each row execute function public.t_fail();
 set local role authenticated;
 set local client_min_messages = error;
-select is(public.t_rate('30','green'),'green','a problem while recording never blocks the rating');
-reset role;
-drop trigger t_fail on public.activity_events;
-set local role authenticated;
+select is(public.t_rate('30','green'),'green','a problem while recording the day never blocks a rating');
+select lives_ok($$select public.t_paper('50000000-0000-4000-9000-000000000009')$$,'or a paper');
+select public.t_finish(true);
+select is((select completed_at from public.calendar_events where title='Task'),now(),'or a finished task');
+select is(public.t_days(),0::bigint,'only the day is missing');
+select public.t_admin('drop trigger t_fail on public.activity_events');
+select public.t_rate('30','red');
+select is(public.t_days(),1::bigint,'and the next save on that day adds it');
 
 -- Streaks
 create temp view streak as select s->>'current' as current, s->>'best' as best, s->>'total' as total, jsonb_array_length(s->'days') as recent
-  from (select public.study_summary('UTC') s) x;
+  from (select public.study_summary() s) x;
 select public.t_past(3,1);
 select is((select streak::text from streak),'(3,3,3,3)','a streak lives on through the next day');
 select public.t_past(3,2);
 select is((select streak::text from streak),'(0,3,3,3)','and ends when that day has passed, with best and total kept');
-select public.t_rate('30','red');
+select public.t_rate('30','amber');
 select is((select streak::text from streak),'(1,3,4,4)','studying starts a new one');
 select public.t_past(3,1);
 select public.t_rate('30','green');
@@ -160,138 +203,126 @@ select public.t_past(1,29);
 select is((select recent from streak),1,'29 days ago is within the last 30 days');
 select public.t_past(1,30);
 select is((select recent from streak),0,'30 days ago is not');
+select public.t_past(3,1);
+select public.t_admin($q$insert into public.activity_events(user_id,event_type,study_date,occurred_at) select user_id,event_type,study_date,occurred_at+interval '1 second'
+  from public.activity_events where user_id='00000000-0000-4000-9000-000000000001'$q$);
+select is((select streak::text from streak),'(3,3,3,3)','a day that two saves stored at the same moment counts once');
 
--- The time zone of the device
-select is(public.study_summary('Asia/Calcutta')->>'today',(now() at time zone 'Asia/Calcutta')::date::text,'the date of the device’s zone');
-select is((select timezone from public.user_preferences),'Asia/Calcutta','the zone is kept for the next save');
-select public.study_summary('XXX-100');
-select public.study_summary(null);
-select is((select timezone from public.user_preferences),'Asia/Calcutta','an invalid or missing zone changes nothing');
-select is((select reminder_timezone from public.notification_preferences),'UTC','reminders keep their own zone');
-select public.study_summary('UTC');
+-- Every save is dated by the zone it was sent from. Nobody has to ask for a summary in between.
+select public.t_past();
+select public.t_zone('Pacific/Honolulu'); select public.study_summary();
+select public.t_zone('Pacific/Kiritimati'); select public.study_summary();
+select public.t_zone('Pacific/Honolulu'); select public.t_rate('30','red');
+select is((select string_agg(study_date::text,' ') from public.activity_events),(now() at time zone 'Pacific/Honolulu')::date::text,'back in the first zone, its date is used');
+select public.t_zone('Pacific/Kiritimati'); select public.t_rate('30','amber');
+select is((select string_agg(study_date::text,' ' order by study_date) from public.activity_events),
+  (now() at time zone 'Pacific/Honolulu')::date||' '||(now() at time zone 'Pacific/Kiritimati')::date,'and a device elsewhere uses its own');
+select is(public.study_summary()->>'today',(now() at time zone 'Pacific/Kiritimati')::date::text,'the summary too');
+select public.t_zone('Nowhere/Land');
+select is(public.study_summary()->>'today',(now() at time zone 'UTC')::date::text,'an unknown zone gives the date in UTC');
+select is((select timezone from public.user_preferences),'UTC','no zone is remembered');
+select is((select reminder_timezone from public.notification_preferences),'UTC','and reminders keep their own');
+select public.t_zone('UTC');
 
--- Milestones of the streak
-select is(public.t_codes(),'','no streak achievement so far');
-select public.t_past(6,2); select public.t_rate('30','amber');
-select is(public.t_codes(),'','six days, a missed one and today are not a week in a row');
-select public.t_past(5,1); select public.t_rate('30','red');
-select is(public.t_codes(),'','six days are not enough');
-select public.t_past(6,1); select public.t_rate('30','green');
-select is(public.t_codes(),'streak:7','seven days');
-select public.t_past(12,1); select public.t_rate('30','red');
-select is(public.t_codes(),'streak:7','13 days, with seven reached again, add nothing');
-select public.t_past(13,1); select public.t_rate('30','green');
-select is(public.t_codes(),'streak:14 streak:7','14 days');
-select public.t_past(29,1); select public.t_rate('30','red');
-select public.t_past(59,1); select public.t_rate('30','green');
-select is(public.t_codes(),'streak:14 streak:30 streak:60 streak:7','30 and 60 days');
-select public.t_past(98,1); select public.t_rate('30','red');
-select is(public.t_codes(),'streak:14 streak:30 streak:60 streak:7','99 days');
-select public.t_past(99,1); select public.t_rate('30','amber');
-select is(public.t_codes(),'streak:100 streak:14 streak:30 streak:60 streak:7','100 days');
+-- Streak achievements
+select public.t_past(); select public.t_forget();
+select public.t_past(6,2); select public.t_rate('30','red');
+select ok(not public.study_summary()->'milestones' ?| array['streak:7'],'six days, a missed one and today are not a week in a row');
+select public.t_past(5,1); select public.t_rate('30','amber');
+select ok(not public.study_summary()->'milestones' ?| array['streak:7'],'six days are not enough');
+select public.t_past(6,1); select public.t_rate('30','red');
+select ok(public.t_codes() not like '%streak%','the save itself records no achievement');
+select ok(public.t_new() like '%streak:7','seven days are reached by this save');
+select public.t_later(); select public.t_past(12,1); select public.t_rate('30','amber');
+select is(public.t_new(),'','13 days, with seven reached again, are no news');
+select public.t_past(13,1); select public.t_rate('30','red');
+select is(public.t_new(),'streak:14','14 days');
+select public.t_later(); select public.t_past(29,1); select public.t_rate('30','amber');
+select is(public.t_new(),'streak:30','30 days');
+select public.t_later(); select public.t_past(59,1); select public.t_rate('30','red');
+select is(public.t_new(),'streak:60','60 days');
+select public.t_later(); select public.t_past(98,1); select public.t_rate('30','amber');
+select is(public.t_new(),'','99 days');
+select public.t_past(99,1); select public.t_rate('30','red');
+select is(public.t_new(),'streak:100','100 days');
 
--- Taking achievements for display. Outcome 12 is confident and two papers are marked, so 1 outcome and 1 paper are due.
-select is(public.study_summary('UTC')->'waiting','["streak:100","streak:14","streak:30","streak:60","streak:7"]'::jsonb,'streak achievements wait to be shown');
-select is(public.t_all(),'["outcomes:1","papers:1","streak:100","streak:14","streak:30","streak:60","streak:7"]'::jsonb,'one device can take everything new');
-select is(public.t_take('outcomes:1','papers:1','streak:7'),'[]'::jsonb,'a second device gets nothing, even if it asks');
-select is(public.study_summary('UTC')->'waiting','[]'::jsonb,'and nothing waits');
-select public.t_rate('13','green');
-select is(public.t_all(),'["chapter:20000000-0000-4000-9000-000000000010"]'::jsonb,'a chapter needs every outcome, also those in a subtopic');
-select public.t_rate('13','red'); select public.t_rate('13','green');
-select is(public.t_all(),'[]'::jsonb,'losing it and reaching it again is not new');
-select public.t_rate('21','green'); select public.t_rate('30','green');
-select is(public.t_all(),'["chapter:20000000-0000-4000-9000-000000000020","subject:10000000-0000-4000-9000-000000000001"]'::jsonb,'the whole subject, and no chapter for an outcome that has none');
+-- A streak that was reached earlier but only recorded now
+select public.t_forget(); select public.t_past(8,40); select public.t_rate('30','amber');
+select is(public.t_new(),'','a streak that ended long ago is not news today');
+select is((select achieved_at::date from public.user_milestones where milestone_code='streak:7'),(now()-interval '41 days')::date,'it is recorded with the day it was reached');
+select is(public.study_summary()->>'current','1','and today is a new streak');
 
--- An earlier day
-reset role;
-delete from public.user_milestones;
-insert into public.user_milestones(user_id,milestone_code,achieved_at,acknowledged_at) values
-  ('00000000-0000-4000-9000-000000000001','streak:7',now()-interval '3 days',null),
-  ('00000000-0000-4000-9000-000000000001','start',now(),now());
-delete from public.user_syllabus_progress; delete from public.paper_attempts; delete from public.activity_events;
-set local role authenticated;
-select is(public.t_take('streak:7'),'[]'::jsonb,'a streak achievement from an earlier day is not announced late');
-select is(public.study_summary('UTC')->'waiting','[]'::jsonb,'but counts as taken');
+-- The save that earned an achievement stays the same, whoever asks and however often
+select public.t_forget(true,true);
+select public.t_rate('12','green'); select public.t_later(); select public.t_rate('13','green');
+select is(public.t_new(),'chapter:20000000-0000-4000-9000-000000000010','the second of two saves completed the chapter, not the first outcome');
+select is((select achieved_at from public.user_milestones where milestone_code='outcomes:1'),now()-interval '1 minute','that belongs to the first save');
+select is(public.study_summary(),public.study_summary(),'asking again gives the same answer');
+select public.t_later(); select public.t_rate('13','red'); select public.t_rate('13','green');
+select is(public.t_new(),'','losing it and reaching it again is not new');
+select public.t_rate('21','green');
+select is(public.t_new(),'chapter:20000000-0000-4000-9000-000000000020','a second chapter');
+select public.t_later(); select public.t_rate('30','green');
+select is(public.t_new(),'subject:10000000-0000-4000-9000-000000000001','the whole subject, and no chapter for an outcome that has none');
+select public.t_later(); select public.t_paper();
+select is(public.t_new(),'papers:1','a first paper');
+select public.t_later(); select public.t_paper(); select public.t_later(); select public.t_paper(); select public.t_later(); select public.t_paper(); select public.t_later(); select public.t_paper();
+select public.t_later(); select public.t_paper();
+select is(public.t_new(),'','the sixth paper');
+select is((select achieved_at from public.user_milestones where milestone_code='papers:5'),now()-interval '1 minute','the fifth was the one before');
 
 -- Work before the first look at the achievements, and an existing student
-select public.t_admin('delete from public.user_milestones; delete from public.activity_events');
-select public.t_rate('12','green');
-select is(public.study_summary('UTC')->'started','true'::jsonb,'the first save starts the list');
-select is(public.t_take('outcomes:1'),'["outcomes:1"]'::jsonb,'so what a new student earns before the first look is news');
-select public.t_admin('delete from public.user_milestones');
-select public.t_rate('13','green');
-select is(public.t_all(),'["chapter:20000000-0000-4000-9000-000000000010"]'::jsonb,'for an existing student only what this save completed is news');
+select public.t_forget(true,true); select public.t_rate('12','green');
+select is(public.t_new(),'outcomes:1','what a new student earns before the first look is news');
+select public.t_forget(); select public.t_later(); select public.t_rate('13','green');
+select is(public.t_new(),'chapter:20000000-0000-4000-9000-000000000010','for an existing student only what this save completed is news');
 select is(public.t_codes(),'chapter:20000000-0000-4000-9000-000000000010 outcomes:1','and history is recorded without a word');
-select public.t_admin('delete from public.user_milestones');
-select public.t_paper(gen_random_uuid());
-select is(public.t_all(),'["papers:1"]'::jsonb,'a first paper is news as well');
-select public.t_admin('delete from public.user_milestones');
-select is(public.t_all(),'[]'::jsonb,'looking before the first save reports no history as news');
-select public.t_rate('21','green');
-select is(public.t_all(),'["chapter:20000000-0000-4000-9000-000000000020"]'::jsonb,'and the save after it is news');
-select public.t_admin('delete from public.user_milestones; delete from public.user_syllabus_progress');
+select public.t_admin($q$update public.user_syllabus_progress set last_reviewed_at=null, created_at=now()-interval '1 year' where user_id='00000000-0000-4000-9000-000000000001'$q$);
+select public.t_forget();
+select is(public.t_new(),'','ratings without a time of their own are history');
+select is(public.t_codes(),'chapter:20000000-0000-4000-9000-000000000010 outcomes:1','and count');
+
+-- The first look fails, the student works on, and later it works again
+select public.t_forget(true,true); select public.t_rate('21','amber');
 select public.t_admin($q$create function public.t_broken() returns trigger language plpgsql as 'begin raise exception ''broken''; end';
   create trigger t_broken before insert on public.user_milestones for each row execute function public.t_broken()$q$);
-select is(public.t_rate('12','green'),'green','a problem while starting the list never blocks the rating');
-
--- Recording is not showing
-select public.t_admin('drop trigger t_broken on public.user_milestones; delete from public.user_syllabus_progress; delete from public.paper_attempts; delete from public.activity_events');
-select public.t_rate('12','green');
-select is(public.t_take(),'[]'::jsonb,'a device that looks on takes nothing');
-select is(public.study_summary('UTC')->'waiting','["outcomes:1"]'::jsonb,'but records the achievement');
-select is(public.t_take('outcomes:1'),'["outcomes:1"]'::jsonb,'the device that saved still gets it');
-select public.t_rate('13','green');
-select is(public.t_take('chapter:20000000-0000-4000-9000-000000000010'),'["chapter:20000000-0000-4000-9000-000000000010"]'::jsonb,'also when it asks first');
-select is(public.t_take(),'[]'::jsonb,'and the device that looks on afterwards gets nothing');
-select is(public.t_take('outcomes:100','streak:100','start','nonsense'),'[]'::jsonb,'asking for something never reached gives nothing');
-select is(public.t_codes(),'chapter:20000000-0000-4000-9000-000000000010 outcomes:1','and adds nothing');
-select public.t_paper(gen_random_uuid());
-select is(public.take_milestones('{papers:1}','60000000-0000-4000-9000-000000000001')->'fresh','["papers:1"]'::jsonb,'a device takes an achievement');
-select is(public.take_milestones('{papers:1}','60000000-0000-4000-9000-000000000001')->'fresh','["papers:1"]'::jsonb,'and gets the same answer again if the first was lost');
-select is(public.take_milestones('{papers:1}','60000000-0000-4000-9000-000000000002')->'fresh','[]'::jsonb,'but no other device does');
+select public.t_past(6,1);
+select is(public.t_rate('12','green'),'green','a problem with achievements never blocks the rating');
+select throws_ok('select public.study_summary()','P0001',null,'the summary fails as a whole');
+select is(public.t_days()::text||' '||public.t_codes(),'7 ','the day is kept, and nothing is half recorded');
+select public.t_admin('drop trigger t_broken on public.user_milestones');
+select is(public.t_new(),'outcomes:1 streak:7','the next summary makes up for everything, still as news of that save');
+select is((select confidence_status from public.user_syllabus_progress where custom_syllabus_node_id='20000000-0000-4000-9000-000000000012'),'green','and the rating is still there');
 
 -- Dates out of order: the days before yesterday's and tomorrow's date are there, then today's work joins them.
 reset role;
-create function public.t_gap(goal int) returns text language plpgsql security definer as $$ begin
-  delete from public.activity_events; delete from public.user_milestones where milestone_code<>'start';
-  insert into public.activity_events(user_id,event_type,study_date) select '00000000-0000-4000-9000-000000000001','study_day',
-    private.study_date('UTC')-i from generate_series(-1,goal-2) i where i<>0;
-  perform private.record_streaks('00000000-0000-4000-9000-000000000001');
-  return (select coalesce(max(substr(milestone_code,8)::int),0) from public.user_milestones where milestone_code like 'streak:%'); end $$;
-create temp table goals(goal int, before int, after int, summary jsonb);
+create function public.t_gap(goal int) returns void language sql security definer as $$
+  select public.t_forget();
+  delete from public.activity_events where user_id='00000000-0000-4000-9000-000000000001';
+  insert into public.activity_events(user_id,event_type,study_date,occurred_at) select '00000000-0000-4000-9000-000000000001','study_day',
+    (now() at time zone 'UTC')::date-i,now()-(i+2)*interval '1 hour' from generate_series(-1,goal-2) i where i<>0 $$;
+create temp table goals(goal int, before jsonb, after jsonb);
 grant all on goals to authenticated;
 set local role authenticated;
-do $$ declare goal int; n int := 0; b int; begin
+do $$ declare goal int; n int := 0; b jsonb; begin
   foreach goal in array array[7,14,30,60,100] loop
-    n := n+1; b := public.t_gap(goal);
+    n := n+1; perform public.t_gap(goal); b := public.study_summary();
     perform public.t_rate('30',case when n%2=0 then 'red' else 'amber' end);
-    insert into goals values (goal, b, (select max(substr(milestone_code,8)::int) from public.user_milestones where milestone_code like 'streak:%'), public.study_summary('UTC'));
+    insert into goals values (goal, b, public.study_summary());
   end loop; end $$;
-select ok(before<goal and after=goal,'a date that arrives last completes a streak of '||goal||' days') from goals order by goal;
-select is((select count(*)::int from goals where (summary->>'current')::int=goal and (summary->>'best')::int=goal),5,'and the summary shows the same length');
-
--- A problem with achievements keeps the day, and the achievement comes later
-select public.t_past(6,1); select public.t_admin('delete from public.user_milestones where milestone_code<>''start''');
-select public.t_admin('create trigger t_broken before insert on public.user_milestones for each row execute function public.t_broken()');
-select is(public.t_rate('30','red'),'red','a problem while recording achievements never blocks the rating');
-select is(public.t_days(),7::bigint,'and never removes the study day');
-select is(public.t_codes(),'','the achievement is missing for now');
-select public.t_admin('drop trigger t_broken on public.user_milestones');
-select is(public.t_take(),'[]'::jsonb,'the next look at the achievements');
-select is(public.study_summary('UTC')->'waiting'?'streak:7',true,'makes up for it');
-select public.t_admin('delete from public.user_milestones where milestone_code<>''start''');
-select public.t_past(8,1); select public.t_rate('30','amber');
-select is(public.t_codes(),'streak:7','and so does the next study day, even past the goal');
+select ok(not before->'milestones'?('streak:'||goal) and (after->'milestones'->>('streak:'||goal))::timestamptz=now(),
+  'a date that arrives last completes a streak of '||goal||' days, and is the one that did') from goals order by goal;
+select is((select count(*)::int from goals where (after->>'current')::int=goal and (after->>'best')::int=goal),5,'and the summary shows the same length');
 
 -- After travelling west, tomorrow's date can be there already
-select public.t_past(4,1); select public.t_admin($q$insert into public.activity_events(user_id,event_type,study_date) values ('00000000-0000-4000-9000-000000000001','study_day',private.study_date('UTC')+1)$q$);
+select public.t_past(4,1); select public.t_admin($q$insert into public.activity_events(user_id,event_type,study_date) values ('00000000-0000-4000-9000-000000000001','study_day',(now() at time zone 'UTC')::date+1)$q$);
 select is((select streak::text from streak),'(4,4,5,5)','the streak that today can still extend is shown');
 select public.t_rate('30','red');
 select is((select streak::text from streak),'(6,6,6,6)','today joins both sides');
-select ok(public.study_summary('UTC')->'days'?(public.study_summary('UTC')->>'today'),'and is among the days');
+select ok(public.study_summary()->'days'?(public.study_summary()->>'today'),'and is among the days');
 select public.t_past(1,-1);
 select is((select streak::text from streak),'(1,1,1,1)','a later date alone is a streak of one');
-select ok(not public.study_summary('UTC')->'days'?(public.study_summary('UTC')->>'today'),'and today is not done yet');
+select ok(not public.study_summary()->'days'?(public.study_summary()->>'today'),'and today is not done yet');
 
 -- What no longer belongs to the student's work
 select public.t_past();
@@ -303,36 +334,41 @@ select is(public.t_days(),0::bigint,'a deleted outcome does not count');
 insert into public.paper_attempts(user_id,user_subject_id,client_operation_id,component_name_snapshot,score,max_marks,deleted_at)
 values (auth.uid(),'10000000-0000-4000-9000-000000000001',gen_random_uuid(),'Paper 1',1,75,now());
 select is(public.t_days(),0::bigint,'nor does a deleted paper');
-select public.t_admin('update public.user_syllabus_progress set deleted_at=now()');
-select public.t_admin('update public.user_syllabus_progress set confidence_status=''green''');
-select public.t_admin('update public.user_syllabus_progress set confidence_status=''amber''');
+select public.t_admin($q$update public.user_syllabus_progress set deleted_at=now() where user_id='00000000-0000-4000-9000-000000000001'$q$);
+select public.t_admin($q$update public.user_syllabus_progress set confidence_status='green' where user_id='00000000-0000-4000-9000-000000000001'$q$);
+select public.t_admin($q$update public.user_syllabus_progress set confidence_status='amber' where user_id='00000000-0000-4000-9000-000000000001'$q$);
 select is(public.t_days(),0::bigint,'nor does a deleted rating');
-select public.t_admin('update public.user_syllabus_progress set deleted_at=null; update public.user_subjects set deleted_at=now(), is_archived=true');
-select public.t_rate('30','green'); select public.t_paper(gen_random_uuid());
+select public.t_admin($q$update public.user_syllabus_progress set deleted_at=null where user_id='00000000-0000-4000-9000-000000000001';
+  update public.user_subjects set deleted_at=now(), is_archived=true where user_id='00000000-0000-4000-9000-000000000001'$q$);
+select public.t_rate('30','green'); select public.t_paper();
 select is(public.t_days(),0::bigint,'nor does work in a deleted subject');
-select public.t_admin('update public.user_subjects set deleted_at=null');
-select public.t_rate('30','red'); select public.t_paper(gen_random_uuid());
-select public.t_admin('update public.calendar_events set completed_at=null, user_subject_id=''10000000-0000-4000-9000-000000000001''');
+select public.t_admin($q$update public.user_subjects set deleted_at=null where user_id='00000000-0000-4000-9000-000000000001'$q$);
+select public.t_rate('30','red'); select public.t_paper();
+select public.t_admin($q$update public.calendar_events set completed_at=null, user_subject_id='10000000-0000-4000-9000-000000000001' where user_id='00000000-0000-4000-9000-000000000001'$q$);
 select public.t_finish(true);
 select is(public.t_days(),0::bigint,'nor do a rating, paper or task in an archived subject');
-select public.t_admin('update public.user_subjects set is_archived=false');
+select public.t_rate('30','green'); select public.t_forget();
+select is(public.t_new()||public.t_codes(),'','archived subjects earn no achievements');
+select public.t_admin($q$update public.user_subjects set is_archived=false where user_id='00000000-0000-4000-9000-000000000001'$q$);
 select public.t_finish(false); select public.t_finish(true);
 select is(public.t_days(),1::bigint,'the same task counts in an active subject');
 
-reset role;
-update public.user_subjects set is_archived=true where id='10000000-0000-4000-9000-000000000001';
-delete from public.user_milestones where milestone_code<>'start'; delete from public.activity_events;
-set local role authenticated;
-select is(public.t_all(),'[]'::jsonb,'archived subjects do not count');
-
--- Other accounts
+-- Two accounts, both with records
+select public.t_past(3,1); select public.t_forget(); select public.t_rate('30','amber'); select public.t_rate('30','green');
+select is((select count(*)::text||' '||count(distinct user_id) from public.activity_events),'4 1','the first student reads four study days, all their own');
+select is((select streak::text from streak),'(4,4,4,4)','and their own streak');
+select is((select count(distinct user_id)::int from public.user_milestones),1,'and their own achievements');
 select set_config('request.jwt.claim.sub','00000000-0000-4000-9000-000000000002',true);
-select is((select count(*)::int from public.activity_events)+(select count(*)::int from public.user_milestones),0,'another student sees none of this');
-select is(public.study_summary('UTC')->'total','0'::jsonb,'nor in the summary');
-select throws_ok($$select public.t_rate('12','red')$$,null,null,'and cannot rate for the first student');
-select is(public.t_days(2),0::bigint,'so no day is recorded for them');
+select is((select count(*)::text||' '||count(distinct user_id) from public.activity_events),'45 1','the second student reads 45, all their own');
+select is(public.study_summary(),(select summary from other_before),'and the same summary as at the start');
+select is((select array_agg(key order by key) from jsonb_object_keys((select summary->'milestones' from other_before)) key),
+  array['chapter:20000000-0000-4000-9000-000000000100','outcomes:1','outcomes:10','papers:1','papers:5','streak:14','streak:30','streak:7',
+    'subject:10000000-0000-4000-9000-000000000002'],'with what they have reached');
+select is((select summary-'milestones'-'days'-'today' from other_before),'{"current":45,"best":45,"total":45}'::jsonb,'and their longer streak');
+select throws_ok($$select public.t_rate('12','red')$$,null,null,'they cannot rate for the first student');
+select is(public.t_days(2),45::bigint,'which adds no day either');
+select is(public.t_other(),(select mark from other_rows),'nothing of theirs changed while the first student worked');
 select set_config('request.jwt.claim.sub','',true);
-select throws_ok($$select public.study_summary('UTC')$$,'42501',null,'no account, no summary');
-select throws_ok($$select public.take_milestones('{}',null)$$,'42501',null,'and no achievements');
+select throws_ok('select public.study_summary()','42501',null,'no account, no summary');
 select * from finish();
 rollback;

@@ -22,127 +22,166 @@ function session(sql, { warnings = false } = {}) {
   });
 }
 
-const devices = 8;
-const outcomes = 25;
-const student = '00000000-0000-4000-9000-000000000001';
-const subject = '10000000-0000-4000-9000-000000000001';
-const node = (device, item) => `20000000-0000-4000-9000-0000${String(device).padStart(4, '0')}${String(item).padStart(4, '0')}`;
-const task = device => `30000000-0000-4000-9000-${String(device).padStart(12, '0')}`;
-const as = who => `set statement_timeout = '30s'; set role authenticated; select set_config('request.jwt.claim.sub', '${who}', false) \\g /dev/null\n`;
-const signedIn = as(student);
-// All devices wait for the same moment, so that their first saves really overlap.
-const together = "select pg_sleep_until(date_trunc('second', now()) + interval '2 seconds') \\g /dev/null\n";
-
-const setup = `
+const id = (kind, n, item = 0) => `${kind}0000000-0000-4000-9000-0000${String(n).padStart(4, '0')}${String(item).padStart(4, '0')}`;
+const student = n => id(0, n);
+/** The student, with outcomes to rate, a task and earlier study days up to yesterday in this zone. */
+const create = (n, { outcomes = 2, days = 0, tasks = 0, zone = 'UTC' } = {}) => `
 insert into auth.users(id,email,aud,role,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
-values ('${student}','streak-race@example.test','authenticated','authenticated','{"provider":"email","providers":["email"]}','{}',now(),now());
-insert into public.user_subjects(id,user_id,catalogue_subject_id) select '${subject}','${student}',id from public.catalogue_subjects limit 1;
+values ('${student(n)}','streak-race${n}@example.test','authenticated','authenticated','{"provider":"email","providers":["email"]}','{}',now(),now());
+insert into public.user_subjects(id,user_id,catalogue_subject_id) select '${id(1, n)}','${student(n)}',id from public.catalogue_subjects limit 1;
 insert into public.custom_syllabus_nodes(id,user_id,user_subject_id,node_type,title)
-select ('20000000-0000-4000-9000-0000'||lpad(d::text,4,'0')||lpad(n::text,4,'0'))::uuid,'${student}','${subject}','learning_outcome','Made up '||d||' '||n
-from generate_series(1,${devices}) d, generate_series(1,${outcomes}) n;
+select ('${id(2, n).slice(0, -4)}'||lpad(i::text,4,'0'))::uuid,'${student(n)}','${id(1, n)}','learning_outcome','Made up' from generate_series(1,${outcomes}) i;
 insert into public.calendar_events(id,user_id,event_type,source_entity_type,title,start_at)
-select ('30000000-0000-4000-9000-'||lpad(d::text,12,'0'))::uuid,'${student}','other','task','Made up',now() from generate_series(1,${devices}) d;
--- Six days up to yesterday, so today's work completes a week.
-insert into public.activity_events(user_id,event_type,study_date) select '${student}','study_day',private.study_date('UTC')-n from generate_series(1,6) n;`;
+select ('${id(3, n).slice(0, -4)}'||lpad(i::text,4,'0'))::uuid,'${student(n)}','other','task','Made up',now() from generate_series(1,${tasks}) i;
+insert into public.activity_events(user_id,event_type,study_date,occurred_at)
+select '${student(n)}','study_day',(now() at time zone '${zone}')::date-i,now()-i*interval '1 day' from generate_series(1,${days}) i;`;
+const as = (n, zone = 'UTC') => `set statement_timeout = '30s'; set role authenticated;
+select set_config('request.jwt.claim.sub', '${student(n)}', false), set_config('request.headers', '{"x-time-zone":"${zone}"}', false) \\g /dev/null\n`;
+const rate = (n, item, status = 'green') => `select 'saved '||(to_json(last_reviewed_at)#>>'{}') from public.set_syllabus_progress('${id(1, n)}',null,'${id(2, n, item)}','${status}');\n`;
+const summary = "select 'summary '||public.study_summary()::text;\n";
+const quiet = sql => sql.replace(/;\n$/, ' \\g /dev/null\n');
+/** Goes on as soon as another session has got this far. If that one waits for this one, neither would, and the test fails. */
+const when = (condition, otherwise) => `reset role; do $$ begin
+  for i in 1..1000 loop
+    if ${condition} then return; end if;
+    perform pg_sleep(0.02);
+  end loop;
+  raise exception '${otherwise}';
+end $$; set role authenticated;\n`;
+/** Another session has got as far as waiting with this message. */
+const waiting = message => `exists (select from pg_stat_activity where state = 'active' and query like '%${message}%' and pid <> pg_backend_pid())`;
+const rated = (n, item) => `exists (select from public.user_syllabus_progress where custom_syllabus_node_id = '${id(2, n, item)}')`;
+const timed = sql => `select clock_timestamp() as start \\gset\n${quiet(sql)}select 'took '||round(extract(epoch from clock_timestamp() - :'start') * 1000);\n`;
+const took = out => Number(/^took (\d+)$/m.exec(out)[1]);
 
-/** What a device asks for after its own save. A device that only looks on asks for nothing. */
-const wanted = ['streak:7', 'papers:1', 'papers:5', 'outcomes:1', 'outcomes:10', 'outcomes:25', 'outcomes:50', 'outcomes:100', 'subject:' + subject].join();
-const take = (codes, device) => `select public.take_milestones('{${codes}}', '60000000-0000-4000-9000-${String(device).padStart(12, '0')}')->>'fresh';`;
-const watch = device => signedIn + together + Array.from({ length: 60 }, () => take('', device) + '\nselect pg_sleep(0.05) \\g /dev/null').join('\n');
-
-/** One device: finishes a task, saves a paper, rates outcomes, and collects achievements after each rating. */
-function work(device) {
-  const lines = [`select public.set_planner_completion('${task(device)}',1,true) \\g /dev/null`,
-    `insert into public.paper_attempts(user_id,user_subject_id,client_operation_id,score,max_marks) values ('${student}','${subject}',gen_random_uuid(),50,75);`];
-  for (let item = 1; item <= outcomes; item++) {
-    lines.push(`select public.set_syllabus_progress('${subject}',null,'${node(device, item)}','green') \\g /dev/null`,
-      take(wanted, device), "select public.study_summary('UTC') \\g /dev/null");
-  }
-  return signedIn + together + lines.join('\n');
+/** What the app of one device would announce: achievements that carry the time of a save it finished before it asked. */
+function announced(out) {
+  let own = new Set();
+  return out.split('\n').flatMap(line => {
+    if (line.startsWith('saved ')) own.add(line.slice(6));
+    if (!line.startsWith('summary ')) return [];
+    const news = Object.entries(JSON.parse(line.slice(8)).milestones).filter(([, at]) => own.has(at)).map(([code]) => code);
+    own = new Set();
+    return news;
+  });
 }
+/** Distinct study days, ratings and the highest streak achievement. */
+const stored = n => session(`select (select count(distinct study_date) from public.activity_events where user_id='${student(n)}')||' days, '||
+  (select count(*) from public.user_syllabus_progress where user_id='${student(n)}')||' ratings, streak '||
+  (select coalesce(max(substr(milestone_code,8)::integer),0) from public.user_milestones where user_id='${student(n)}' and milestone_code like 'streak:%');`);
 
-test('one student on several devices at once', { timeout: 120_000 }, async t => {
+/** Runs a test with these students in a database that holds nobody else. */
+const students = (name, setup, body) => test(name, { timeout: 120_000 }, async t => {
   assert.equal(await session('select count(*) from auth.users'), '0', 'This database holds accounts, so nothing was changed.');
   try {
     await session(setup);
-    // A device that asks again gets its own answer again, so each device is counted once.
-    const given = async scripts => (await Promise.all(scripts.map(script => session(script)))).flatMap(out => [...new Set(out.split('\n').flatMap(line => JSON.parse(line)))]);
-    const [collected, seen] = await Promise.all([
-      given(Array.from({ length: devices }, (_, i) => work(i + 1))),
-      given([watch(101), watch(102)]),
-    ]);
-    const stored = (await session("select milestone_code from public.user_milestones where milestone_code <> 'start' order by 1")).split('\n');
-
-    await t.test('all work is saved', async () => {
-      assert.equal(await session(`select (select count(*) from public.user_syllabus_progress) || ' ' || (select count(*) from public.paper_attempts) || ' ' ||
-        (select count(*) from public.calendar_events where completed_at is not null)`), `${devices * outcomes} ${devices} ${devices}`);
-    });
-    await t.test('it makes one study day', async () => {
-      // Fails if midnight in UTC passes during the few seconds of this test. Then run it again.
-      assert.equal(await session("select count(*) from public.activity_events where study_date >= private.study_date('UTC')"), '1');
-      assert.equal(await session(signedIn + "select public.study_summary('UTC')->>'current'"), '7');
-    });
-    await t.test('devices that only look on take nothing', () => assert.deepEqual(seen, []));
-    await t.test('every achievement is stored once and given to one device that saved', () => {
-      assert.deepEqual(stored.sort(), ['outcomes:1', 'outcomes:10', 'outcomes:25', 'outcomes:50', 'outcomes:100', 'papers:1', 'papers:5',
-        'streak:7', 'subject:' + subject].sort());
-      assert.deepEqual(collected.sort(), stored);
-    });
+    await body(t);
   } finally {
-    await session(`delete from auth.users where id = '${student}'`);
+    await session("delete from auth.users where email like 'streak-race%@example.test'");
+  }
+});
+
+const devices = 8;
+const outcomes = 25;
+students('one student on several devices at once', create(1, { outcomes: devices * outcomes, tasks: devices, days: 6 }), async t => {
+  // All devices wait for the same moment, so that their first saves really overlap.
+  const together = "select pg_sleep_until(date_trunc('second', now()) + interval '2 seconds') \\g /dev/null\n";
+  const work = device => as(1) + together + `select 'saved '||(to_json(completed_at)#>>'{}') from public.set_planner_completion('${id(3, 1, device)}',1,true);
+insert into public.paper_attempts(user_id,user_subject_id,client_operation_id,score,max_marks)
+values ('${student(1)}','${id(1, 1)}',gen_random_uuid(),50,75) returning 'saved '||(to_json(created_at)#>>'{}');\n` +
+    Array.from({ length: outcomes }, (_, i) => rate(1, (device - 1) * outcomes + i + 1) + summary).join('');
+  const looking = as(1) + together + Array.from({ length: 60 }, () => quiet(summary) + 'select pg_sleep(0.05) \\g /dev/null\n').join('');
+  const [answers] = await Promise.all([Promise.all(Array.from({ length: devices }, (_, i) => session(work(i + 1)))), session(looking), session(looking)]);
+  const codes = ['outcomes:1', 'outcomes:10', 'outcomes:25', 'outcomes:50', 'outcomes:100', 'papers:1', 'papers:5', 'streak:7', 'subject:' + id(1, 1)].sort();
+
+  await t.test('all work is saved', async () => {
+    assert.equal(await session(`select (select count(*) from public.user_syllabus_progress) || ' ' || (select count(*) from public.paper_attempts) || ' ' ||
+      (select count(*) from public.calendar_events where completed_at is not null)`), `${devices * outcomes} ${devices} ${devices}`);
+  });
+  await t.test('it makes one study day', async () => {
+    // Fails if midnight in UTC passes during the few seconds of this test. Then run it again.
+    const { current, total, days } = JSON.parse((await session(as(1) + summary)).slice(8));
+    assert.deepEqual([current, total, days.length], [7, 7, 7]);
+  });
+  await t.test('every achievement is stored once, with the time of a save', async () => {
+    const times = new Set(answers.flatMap(out => out.split('\n')).filter(line => line.startsWith('saved ')).map(line => line.slice(6)));
+    const { milestones } = JSON.parse((await session(as(1) + summary)).slice(8));
+    assert.deepEqual(Object.keys(milestones).sort(), codes);
+    Object.entries(milestones).forEach(([code, at]) => assert.ok(times.has(at), code + ' has the time of no save: ' + at));
+  });
+  await t.test('and announced by one device at most', () => {
+    const all = answers.flatMap(announced);
+    assert.equal(new Set(all).size, all.length, 'announced twice: ' + all.sort());
+    t.diagnostic(`${all.length} of ${codes.length} announced. Saves of two devices that overlap can leave one without a message.`);
+  });
+});
+
+students('two devices that both save', create(1) + create(2), async t => {
+  // The first save earns the achievement. The devices ask in one order, then in the other.
+  for (const [n, order] of [[1, 'the one that earned it asks first'], [2, 'the other one asks first']]) {
+    await t.test(order, async () => {
+      const first = as(n) + rate(n, 1) + (n === 2 ? when(`exists (select from public.user_milestones where user_id = '${student(n)}')`, 'The other device did not ask.') : '') + summary;
+      const other = as(n) + when(rated(n, 1) + (n === 1 ? ` and exists (select from public.user_milestones where user_id = '${student(n)}')` : ''), 'The first device did not save.') + rate(n, 2) + summary;
+      const [mine, theirs] = await Promise.all([session(first), session(other)]);
+      assert.deepEqual([announced(mine), announced(theirs)], [['outcomes:1'], ['subject:' + id(1, n)]]);
+    });
+  }
+});
+
+students('two saves on the same date', create(1) + create(2), async t => {
+  for (const [n, end, left] of [[1, 'commit', '1 days, 2 ratings, streak 0'], [2, 'rollback', '1 days, 1 ratings, streak 0']]) {
+    await t.test('the first one ends with a ' + end, async () => {
+      // It stays open until the second one is finished. So the second one can't have waited for it.
+      const [, second] = await Promise.all([
+        session(as(n) + 'begin;\n' + rate(n, 1) + when(rated(n, 2), 'The second save waited for the first.') + end + ';'),
+        session(as(n) + when(waiting('The second save waited'), 'The first save did not start.') + timed(rate(n, 2))),
+      ]);
+      t.diagnostic(`the second save took ${took(second)} ms`);
+      assert.equal(await stored(n), left);
+    });
   }
 });
 
 // Two devices save on two neighbouring dates, and neither sees the other's date yet. That happens around midnight
 // and between time zones. The zones are chosen so that their dates differ by one day now.
-const ahead = new Date().getUTCHours() >= 10;
-const [earlier, later] = ahead ? ['UTC', 'Pacific/Kiritimati'] : ['Etc/GMT+12', 'UTC'];
-const person = n => '00000000-0000-4000-9000-0000000001' + String(n).padStart(2, '0');
-const own = (kind, n, item = 0) => `${kind}0000000-0000-4000-9000-000000${item}001${String(n).padStart(2, '0')}`;
-const rate = (n, item) => `select public.set_syllabus_progress('${own(1, n)}',null,'${own(2, n, item)}','red') \\g /dev/null\n`;
-const people = (from, to, days) => `
-insert into auth.users(id,email,aud,role,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
-select ('00000000-0000-4000-9000-0000000001'||lpad(n::text,2,'0'))::uuid,'streak-race'||n||'@example.test','authenticated','authenticated','{"provider":"email","providers":["email"]}','{}',now(),now() from generate_series(${from},${to}) n;
-${Array.from({ length: to - from + 1 }, (_, i) => `insert into public.user_subjects(id,user_id,catalogue_subject_id) select '${own(1, from + i)}','${person(from + i)}',id from public.catalogue_subjects limit 1;
-insert into public.custom_syllabus_nodes(id,user_id,user_subject_id,node_type,title) select id::uuid,'${person(from + i)}','${own(1, from + i)}','learning_outcome','Made up' from unnest(array['${own(2, from + i, 1)}','${own(2, from + i, 2)}']) id;
-insert into public.activity_events(user_id,event_type,study_date) select '${person(from + i)}','study_day',private.study_date('${earlier}')-d from generate_series(1,${days(from + i)}) d;`).join('\n')}`;
-/** Waits until a save of this student holds the lock, or waits for it. */
-const until = (n, granted) => `do $$ begin
-  for i in 1..500 loop
-    if exists (select from pg_locks where locktype = 'advisory' and granted = ${granted}
-      and ((classid::bigint << 32) | objid::bigint) = hashtextextended('study-streaks:${person(n)}', 0)) then return; end if;
-    perform pg_sleep(0.02);
-  end loop;
-  raise exception 'The saves did not overlap.';
-end $$;\n`;
-/** The second save starts while the first is still open. The first closes once the second waits for it, or `open` seconds later. */
-const pair = (n, first, second, open = 0) => Promise.all([
-  session(as(person(n)) + `select public.study_summary('${first}') \\g /dev/null\nbegin;\n${rate(n, 1)}${until(n, false)}select pg_sleep(${open}) \\g /dev/null\ncommit;`),
-  session(as(person(n)) + until(n, true) + `select public.study_summary('${second}') \\g /dev/null\nselect clock_timestamp() as start \\gset\n${rate(n, 2)}select extract(epoch from clock_timestamp() - :'start');`, { warnings: true }),
-]);
-/** The study days and the highest streak of each of these students. */
-const results = async (...people) => (await session(people.map(n => `select (select count(*) from public.activity_events where user_id='${person(n)}')||' '||
-  (select coalesce(max(substr(milestone_code,8)::integer),0) from public.user_milestones where user_id='${person(n)}' and milestone_code like 'streak:%');`).join('\n'))).split('\n');
-
-test('neighbouring dates at the same moment', { timeout: 120_000 }, async t => {
-  assert.equal(await session('select count(*) from auth.users'), '0', 'This database holds accounts, so nothing was changed.');
-  const goals = [7, 14, 30, 60, 100];
-  try {
-    await session(people(1, 11, n => goals[(n - 1) % 5] - 2));
-    for (const [name, base, first, second] of [['the earlier date first', 1, earlier, later], ['the later date first', 6, later, earlier]]) {
-      await t.test(name, async () => {
-        await Promise.all(goals.map((_, i) => pair(base + i, first, second)));
-        assert.deepEqual(await results(...goals.map((_, i) => base + i)), goals.map(goal => goal + ' ' + goal));
-      });
-    }
-    await t.test('a save never waits long, keeps its day, and the streak follows', async () => {
-      const [, waited] = await pair(11, earlier, later, 5);
-      assert.ok(Number(waited) < 3.5, 'waited ' + waited + ' s');
-      assert.deepEqual(await results(11), ['7 0']);
-      await session(as(person(11)) + take('', 1));
-      assert.deepEqual(await results(11), ['7 7']);
+const [earlier, later] = new Date().getUTCHours() >= 10 ? ['UTC', 'Pacific/Kiritimati'] : ['Etc/GMT+12', 'UTC'];
+const goals = [7, 14, 30, 60, 100];
+students('neighbouring dates at the same moment', Array.from({ length: 10 }, (_, i) => create(i + 1, { days: goals[i % 5] - 2, zone: earlier })).join(''), async t => {
+  for (const [name, base, first, second] of [['the earlier date first', 1, earlier, later], ['the later date first', 6, later, earlier]]) {
+    await t.test(name, async () => {
+      // One student for each goal. The first saves stay open until all of the second ones are finished.
+      const people = goals.map((_, i) => base + i);
+      await Promise.all([
+        session('begin;\n' + people.map(n => as(n, first) + rate(n, 1)).join('') + when(people.map(n => rated(n, 2)).join(' and '), 'The second save waited for the first.')
+          + 'commit;\n' + people.map(n => as(n, first) + summary).join('')),
+        session(as(base, second) + when(waiting('The second save waited'), 'The first save did not start.') + people.map(n => as(n, second) + rate(n, 2) + summary).join('')),
+      ]);
+      assert.deepEqual(await Promise.all(people.map(stored)), goals.map(goal => `${goal} days, 2 ratings, streak ${goal}`));
     });
-  } finally {
-    await session("delete from auth.users where email like 'streak-race%@example.test'");
   }
+});
+
+students('a save goes on while something about motivation is busy', create(1, { days: 6 }) + create(2, { days: 6 }), async t => {
+  await t.test('another device is recording achievements', async () => {
+    const recording = as(1) + rate(1, 1) + 'begin;\n' + summary;
+    const [, second] = await Promise.all([
+      session(recording + when(rated(1, 2), 'The save waited for the achievements.') + 'rollback;'),
+      session(as(1) + when(waiting('The save waited for the achievements'), 'Nothing was recorded.') + timed(rate(1, 2)) + summary),
+    ]);
+    t.diagnostic(`the save took ${took(second)} ms`);
+    // What the first device recorded was undone. The second one asked at that moment and recorded it itself.
+    assert.equal(await stored(1), '7 days, 2 ratings, streak 7');
+  });
+  await t.test('the table of study days is locked as a whole', async () => {
+    const [, second] = await Promise.all([
+      session(as(2) + 'reset role; begin; lock table public.activity_events in access exclusive mode;\n' + when(rated(2, 1), 'The save waited for the lock to end.') + 'commit;'),
+      session(as(2) + when(`exists (select from pg_locks where mode = 'AccessExclusiveLock' and granted and relation = 'public.activity_events'::regclass)`, 'The table was not locked.') + timed(rate(2, 1)), { warnings: true }),
+    ]);
+    // Its own limit is one second. How long the whole save takes depends on the computer, so this only rules out the limit of 8 seconds.
+    t.diagnostic(`the save took ${took(second)} ms and lost its day`);
+    assert.ok(took(second) < 5_000, took(second) + ' ms');
+    assert.equal(await stored(2), '6 days, 1 ratings, streak 0');
+    await session(as(2) + rate(2, 2) + summary);
+    assert.equal(await stored(2), '7 days, 2 ratings, streak 7', 'the next save on that day adds it');
+  });
 });
