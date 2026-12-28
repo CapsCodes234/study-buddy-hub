@@ -6,7 +6,7 @@ Checked on 28 December 2026, on a Windows computer with Node 24 and Edge, using 
 | --- | --- |
 | Types and lint | No type errors. No lint errors and 5 known warnings |
 | Unit tests | 296 of 296, 31 of them new |
-| [Browser suite](../../OPERATIONS.md#which-checks-run-where) on the production build | 130 of 130, 25 of them new. The header was changed afterwards, see below |
+| [Browser suite](../../OPERATIONS.md#which-checks-run-where) on the production build | 130 of 130, 25 of them new. The header was changed afterwards, see below. The final code passed all 130 in CI and on its preview |
 | Database rules | 280 of 280, 82 of them new |
 | Eight devices of one student at once | 200 ratings, 8 papers and 8 tasks made one study day. Each achievement was stored once and given to one device |
 | Subject catalogue, backup tool, runtime package audit | Passed, no known vulnerabilities |
