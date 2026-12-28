@@ -104,6 +104,7 @@ The test with several devices was tried against four more: the unique index of t
 - **The database test for streaks was rewritten,** because most of the functions it tested are gone. Checks for the starting point, for handing out messages and for device IDs went with them. The rules for study days, dates and achievements are still tested, and the isolation test is stricter than before.
 - **The test with several devices had a mistake of its own,** and CI found it after the push. To see whether another session had begun, the test read a list that Postgres doesn't renew within a transaction. If it looked too early, it waited in vain and failed. In local runs it had always looked late enough. Now it looks again each time, and it passes whichever session begins first.
 - **The same test claimed that no message ever appears on two devices.** It allows that now for two saves in the same microsecond, and for nothing else.
+- **The test with a second device that only looks on** counted the message at the end. On a slow connection the message had closed by then, after its 8 seconds. The test now rests the pointer on it, as a student could, and still wants exactly one message with the right text.
 - **A second row for one date is allowed now.** The tests require that the date counts once.
 - **After travelling west** the squares and counts must end today. The earlier test wanted the later date among them.
 - **A server without the functions is asked once after each study save.** Earlier the app stopped asking.

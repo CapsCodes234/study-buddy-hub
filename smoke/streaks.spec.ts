@@ -169,7 +169,11 @@ for (const [order, late] of [['before', true], ['after', false]] as const) {
     if (late) backend.holds = request => request.frame().page() === page && request.method() === 'GET' && /user_syllabus_progress/.test(request.url()) ? records.closed : undefined;
     await rating(page, '1.1 ').selectOption('confident');
     await expect.poll(() => backend.days.size).toBe(7);
-    if (!late) await expect(celebration(page)).toHaveCount(1);
+    if (!late) {
+      await expect(celebration(page)).toHaveCount(1);
+      // It closes after 8 seconds, and the other device can take longer to open. The pointer on it stops the clock.
+      await celebration(page).hover();
+    }
     await tablet.goto(new URL('/physics/syllabus', page.url()).href);
     await expect(counter(tablet)).toHaveText('7');
     await expect.poll(() => backend.milestones.has('chapter:' + backend.tables.custom_syllabus_nodes.find(row => row.node_type === 'topic').id)).toBe(true);
