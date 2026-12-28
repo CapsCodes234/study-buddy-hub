@@ -70,11 +70,13 @@ describe('study streaks', () => {
     }
     await waitFor(() => expect(read).toHaveBeenCalledTimes(loaded ? 2 : 1));
     await save();
-    await before.send(answer({ current: 3 })); // While the records are read again.
-    expect(result.current.data?.current).toBe(loaded ? 3 : undefined);
     act(() => refreshStreaks(client, 'a'));
+    // A request of its own, not the answer that is still on its way.
     await waitFor(() => expect(read).toHaveBeenCalledTimes(loaded ? 3 : 2));
     await after.send(answer({ current: 4 }));
+    await waitFor(() => expect(result.current.data?.current).toBe(4));
+    await before.send(answer({ current: 2 }));
+    await act(async () => { await new Promise(done => setTimeout(done, 20)); });
     await waitFor(() => expect(result.current.data).toMatchObject({ current: 4, saves: 1 }));
   });
   it('knows which summaries were asked for before a save', async () => {
@@ -85,6 +87,15 @@ describe('study streaks', () => {
     expect(result.current.data.saves).toBe(0);
     act(() => refreshStreaks(client, 'a'));
     await waitFor(() => expect(result.current.data.saves).toBe(1));
+  });
+  it('does not count a save that finished while the summary was on its way', async () => {
+    const slow = later();
+    read.mockReturnValueOnce(slow.promise);
+    const { result } = open();
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    await act(() => claimStudy('a', async () => undefined));
+    await slow.send(answer());
+    await waitFor(() => expect(result.current.data?.saves).toBe(0));
   });
   it('asks again when the device changes its time zone, and keeps the last answer until then', async () => {
     read.mockResolvedValue(answer({ current: 5 }));
