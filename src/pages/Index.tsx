@@ -105,7 +105,7 @@ export default function Index() {
   const settled = available && !failed && !pending;
   // Optional and asked for last, so it never delays the workspace.
   const { data: streaks, take } = useStreaks(userId, settled);
-  useCelebrations(settled, { user: userId, subjects, topics, data: study.data }, streaks, take);
+  useCelebrations({ loaded: available, ready: settled }, { user: userId, subjects, topics, data: study.data }, streaks, take);
   const picking = !subjects.length && (pathname === '/' || /^\/exams\/?$/.test(pathname));
   const title = restricted ? undefined : subjects.find(subject => subject.id === pathname.split('/')[1])?.name;
   useEffect(() => {

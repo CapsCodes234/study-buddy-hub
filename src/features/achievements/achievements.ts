@@ -38,6 +38,9 @@ export function achieved({ subjects, topics, data }: Records): Achievement[] {
   return found;
 }
 
+export const streakMilestones = [7, 14, 30, 60, 100];
+/** The codes of the streaks that this many days in a row have reached. */
+export const streakGoalsOf = (days: number) => streakMilestones.filter(goal => days >= goal).map(goal => 'streak:' + goal);
 /** Streaks are counted by the server, so they arrive as codes. */
 export const streaksIn = (codes: string[]): Achievement[] => codes.filter(code => code.startsWith('streak:'))
   .map(code => ({ code, kind: 'streak', count: Number(code.slice(7)) }));

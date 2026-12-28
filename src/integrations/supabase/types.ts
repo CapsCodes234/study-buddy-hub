@@ -2058,7 +2058,7 @@ export type Database = {
         }
       }
       study_summary: { Args: { p_zone: string }; Returns: Json }
-      take_milestones: { Args: never; Returns: Json }
+      take_milestones: { Args: { p_device: string; p_show: string[] }; Returns: Json }
       update_calendar_event_if_version: {
         Args: {
           p_base_version: number

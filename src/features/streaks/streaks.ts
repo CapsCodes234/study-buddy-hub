@@ -3,29 +3,39 @@
  * This file only puts its answer into words and squares, for the header and the dashboard alike.
  */
 export type Streaks = {
-  /** The student's date according to the server's clock, so a wrong device clock doesn't matter. */
+  /** The student's date where the device is now, by the server's clock, so a wrong device clock doesn't matter. */
   today: string;
+  /** Days in a row, up to today, yesterday, or a later date that this streak already reaches. */
   current: number;
   best: number;
   total: number;
-  /** Study days among the last 30, oldest first. After travelling west the last one can be tomorrow. */
+  /** Study days since 29 days ago, oldest first. After travelling west there can be one later than today. */
   days: string[];
   /** Achievements have been recorded for this account at least once. */
   started: boolean;
-  /** An achievement hasn't been shown on any device yet. */
-  waiting: boolean;
+  /** Achievements that no device has shown yet. */
+  waiting: string[];
   milestones: string[];
+  /** How many study saves of this tab were finished when it asked. The app adds this. */
+  saves: number;
 };
 
-export const studiedToday = ({ days, today }: Streaks) => days.length > 0 && days[days.length - 1] >= today;
+/** Has the server record what the records show (`known`) and returns those of `show` that this device may announce. */
+export type AskMilestones = (show: string[], known: string[], signal: AbortSignal) => Promise<string[]>;
+
+export const studiedToday = ({ days, today }: Streaks) => days.includes(today);
 
 export const plural = (count: number, thing: string) => count + ' ' + thing + (count === 1 ? '' : 's');
 
-/** The dates of the last days up to today, oldest first. Dates only, so clock changes can't skip or repeat one. */
+/**
+ * The last dates up to today, oldest first. Dates only, so clock changes can't skip or repeat one.
+ * After travelling west they end with the later date that is already recorded, so the squares show the whole streak.
+ */
 export function lastDays({ today, days }: Streaks, length: number) {
   const studied = new Set(days);
+  const last = [today, ...days].sort()[days.length];
   return Array.from({ length }, (_, i) => {
-    const date = new Date(Date.parse(today) - (length - 1 - i) * 86_400_000).toISOString().slice(0, 10);
+    const date = new Date(Date.parse(last) - (length - 1 - i) * 86_400_000).toISOString().slice(0, 10);
     return { date, studied: studied.has(date) };
   });
 }

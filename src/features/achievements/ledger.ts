@@ -1,43 +1,47 @@
 /**
- * Which achievements this browser already knows for an account, so that each is celebrated once.
+ * Which achievements this browser already knows for an account.
  *
  * It holds codes such as "outcomes:10" and record IDs, no names or other study content. It belongs to
  * one browser profile: another device keeps its own list, and clearing the site's data starts a new one.
+ *
+ * Knowing and showing are separate. A tab that only looks on notes what it sees in `codes`. Only a message
+ * puts a code into `shown`, so a second tab can't take the message away from the tab whose save earned it.
  */
 const key = (user: string) => 'study-buddy-hub:achievements:' + user;
 const version = 1;
+type Ledger = { codes: Set<string>; shown: Set<string> };
 // Keeps the promise for this visit when storage is blocked, full or cleared while the app is open.
-const session = new Map<string, Set<string>>();
+const session = new Map<string, Ledger>();
 
-function read(user: string): Set<string> | null {
+function read(user: string): Ledger {
   const known = session.get(user);
+  const list = (value: unknown): string[] => Array.isArray(value) ? value : [];
+  let stored: { version?: number; codes?: unknown; shown?: unknown } | null = null;
+  try { stored = JSON.parse(localStorage.getItem(key(user))); } catch { /* Unreadable, like missing. */ }
+  if (stored?.version !== version) stored = null;
+  return { codes: new Set([...list(stored?.codes), ...known?.codes ?? []]), shown: new Set([...list(stored?.shown), ...known?.shown ?? []]) };
+}
+
+function add(user: string, codes: Iterable<string>, shown: Iterable<string> = []) {
+  const known = read(user);
+  const next = { codes: new Set([...known.codes, ...codes, ...shown]), shown: new Set([...known.shown, ...shown]) };
+  session.set(user, next);
   try {
-    const stored = JSON.parse(localStorage.getItem(key(user)));
-    if (stored?.version === version && Array.isArray(stored.codes)) return new Set([...stored.codes, ...known ?? []]);
-  } catch { /* Unreadable, like missing. */ }
-  return known ?? null;
+    localStorage.setItem(key(user), JSON.stringify({ version, codes: [...next.codes], shown: [...next.shown] }));
+  } catch { /* See session. */ }
 }
 
-function write(user: string, codes: Set<string>) {
-  session.set(user, codes);
-  try { localStorage.setItem(key(user), JSON.stringify({ version, codes: [...codes] })); } catch { /* See session. */ }
-}
+export const knownCodes = (user: string) => read(user).codes;
+export const note = (user: string, codes: Iterable<string>) => add(user, codes);
 
-/**
- * Adds codes and passes on the new ones. On the first visit there is no list yet: what the student has
- * already achieved is noted without calling it new, so `first` is true.
- */
-export async function record(user: string, take: () => string[] | null, added: (fresh: string[], first: boolean) => void) {
-  const update = () => {
-    const codes = take();
-    if (!codes) return;
-    const known = read(user);
-    const fresh = codes.filter(code => !known?.has(code));
-    if (!known || fresh.length) write(user, new Set([...known ?? [], ...codes]));
-    else session.set(user, known);
-    added(fresh, !known);
+/** Picks the codes that no tab of this browser has shown yet, and marks them as shown. */
+export async function claimShown(user: string, codes: string[]) {
+  const take = () => {
+    const { shown } = read(user);
+    const fresh = codes.filter(code => !shown.has(code));
+    add(user, [], fresh);
+    return fresh;
   };
-  // Two tabs of one account take turns, so that only one of them finds an achievement new.
-  if (navigator.locks) await navigator.locks.request(key(user), update);
-  else update();
+  // Two tabs of one account take turns, so that only one of them shows an achievement.
+  return navigator.locks ? await navigator.locks.request(key(user), take) : take();
 }

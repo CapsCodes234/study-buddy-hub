@@ -9,7 +9,7 @@ import { ConfidenceBar } from '@/components/study/Summary';
 import { CsvDialog } from '@/components/study/CsvDialog';
 import { TopicDialog, type TopicAction } from '@/components/study/TopicDialog';
 import { displayDate, normalize, stageOf, type SubjectWorkspace, type Topic } from '@/features/study/model';
-import { claimRating } from '@/features/achievements/claims';
+import { claimRating, claimStudy } from '@/features/achievements/claims';
 import { rateTopic } from '@/features/study/syllabus';
 import { useSave } from '@/features/study/useStudy';
 import { reveal } from '@/lib/reveal';
@@ -46,7 +46,8 @@ function useRating(row: Topic) {
       next.current = null;
       const send = () => rateTopic({ ...row, progress }, sending);
       saved = await save(['progress'], async () => {
-        progress = await (sending === 'confident' ? claimRating(row.node.user_id, row.id, send) : send());
+        progress = await (sending === 'confident' ? claimRating(row.node.user_id, row.id, send)
+          : sending === 'not_started' ? send() : claimStudy(row.node.user_id, send));
       });
     }
     saving.current = false;

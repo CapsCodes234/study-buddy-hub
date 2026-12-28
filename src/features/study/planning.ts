@@ -1,4 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
+import { claimStudy } from '@/features/achievements/claims';
 import { checked } from './syllabus';
 import { dayDistance, isDateKey, StudyError, type CalendarEvent, type Reflection } from './model';
 
@@ -49,7 +50,8 @@ export function inView(row: CalendarEvent, today: string, view: PlannerView) {
 
 export function completeEvent(row: CalendarEvent, done: boolean) {
   if (!canComplete(row)) throw new StudyError('Open the original activity to update it.');
-  return checked(supabase.rpc('set_planner_completion', { p_id: row.id, p_version: row.version, p_done: done }));
+  const send = async () => checked(supabase.rpc('set_planner_completion', { p_id: row.id, p_version: row.version, p_done: done }));
+  return done ? claimStudy(row.user_id, send) : send();
 }
 
 export function eventTimes(input: PlanInput) {

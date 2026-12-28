@@ -39,7 +39,7 @@ function Details({ streaks }: { streaks: Streaks }) {
           {day.studied && <Check aria-hidden className="size-3.5" />}
         </span>)}
       </div>
-      <p aria-hidden className="mt-2 flex justify-between text-xs text-muted-foreground"><span>{displayDate(month[0].date)}</span><span>Today</span></p>
+      <p aria-hidden className="mt-2 flex justify-between text-xs text-muted-foreground"><span>{displayDate(month[0].date)}</span><span>{month[29].date === streaks.today ? 'Today' : displayDate(month[29].date)}</span></p>
     </div>
     {goals.length > 0 && <p className="text-sm"><span aria-hidden>🏅 </span>Streaks reached: {goals.join(', ')} days</p>}
     <p className="text-xs leading-relaxed text-muted-foreground">A day counts when you change a confidence rating, record a marked paper or finish a planner task.
