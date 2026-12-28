@@ -12,7 +12,7 @@ import {
 import { once } from 'node:events';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 
@@ -168,6 +168,13 @@ const place = {
 };
 const list = folder => existsSync(folder) ? readdirSync(folder).filter(name => name.endsWith('.sbhbackup')).sort() : [];
 
+/** Notes which backup was opened, by its content. A copy in another folder counts as the same backup, a changed file doesn't. */
+export function noteOpened(folder, file) {
+  const hash = sha256(file);
+  const made = place.history(folder).find(entry => entry.event === 'created' && entry.sha256 === hash);
+  if (made) place.record(folder, { event: 'opened', file: made.file, sha256: hash });
+}
+
 /** Works without the passphrase. Returns what is fine and what needs attention. */
 export function status(folder, now = Date.now()) {
   const history = place.history(folder);
@@ -184,10 +191,13 @@ export function status(folder, now = Date.now()) {
   if (!second) attention.push('There is no second copy. One lost or broken computer would take every backup with it.');
   else if (!intact(second, newest)) attention.push('The second copy is missing or damaged: ' + second);
   else good.push('Second copy: intact in ' + second);
-  const checked = history.filter(entry => entry.event === 'opened').at(-1);
-  (checked && age(checked.at) <= 31 ? good : attention).push(checked
-    ? 'Last opened with your passphrase: ' + days(checked.at) + '.'
-    : 'No backup has been opened with your passphrase yet. Run: npm run backup -- verify');
+  // Only this exact file counts. That an earlier backup opened says nothing about the newest.
+  const opened = history.filter(entry => entry.event === 'opened');
+  const checked = opened.filter(entry => entry.sha256 === newest.sha256).at(-1);
+  const earlier = opened.filter(entry => entry.file !== newest.file).at(-1);
+  if (checked) good.push('Newest backup opened with your passphrase: ' + days(checked.at) + ' (' + newest.file + ').');
+  else attention.push('The newest backup has not been verified: ' + newest.file + '. Run: npm run backup -- verify' + (earlier
+    ? '\n      The last one opened was an earlier backup, ' + days(earlier.at) + ' (' + earlier.file + ').' : ''));
   const old = known.filter(entry => age(entry.at) > 90 && existsSync(join(folder, entry.file)));
   if (old.length) good.push(plural(old.length, 'backup') + ' older than 90 days. Delete them yourself, in both places, after a newer one opens.');
   return { good, attention };
@@ -281,7 +291,7 @@ async function create({ folder, local }) {
   unlock(readFileSync(path + '.part'), dataKey);
   renameSync(path + '.part', path);
   place.record(folder, { event: 'created', file: name, source: about.source, bytes: file.length, sha256: sha256(file) });
-  console.log('Saved and read back: ' + path + '\n' + describe(contents));
+  console.log('Saved and read back: ' + path + '\n' + describe(contents) + '\nNot verified yet. Open it with your passphrase now: npm run backup -- verify');
   const second = place.json(folder, 'settings.json')?.copyTo;
   if (!second) return;
   try {
@@ -297,8 +307,9 @@ async function openBackup(folder, path) {
   const newest = place.history(folder).filter(entry => entry.event === 'created' && entry.source === 'production').at(-1);
   if (!path && !newest) throw new Error('Name the backup file to open.');
   const file = resolve(path ?? join(folder, newest.file));
-  const opened = unlockWith(readFileSync(file), await askPassphrase('Recovery passphrase:'));
-  if (dirname(file) === folder) place.record(folder, { event: 'opened', file: basename(file) });
+  const stored = readFileSync(file);
+  const opened = unlockWith(stored, await askPassphrase('Recovery passphrase:'));
+  noteOpened(folder, stored);
   return { file, ...opened };
 }
 
@@ -437,8 +448,8 @@ const help = `Encrypted backups of the study records. Guide: docs/BACKUP_AND_REC
 
   npm run backup -- setup [--copy-to <folder>]   Choose the recovery passphrase and the second location. Once.
   npm run backup -- create                       Back up production. Weekly, and before any risky change.
-  npm run backup -- status                       Is the newest backup recent, intact and copied?
-  npm run backup -- verify [file]                Open a backup with your passphrase. Monthly.
+  npm run backup -- status                       Is the newest backup recent, intact, copied and verified?
+  npm run backup -- verify [file]                Open a backup with your passphrase. After every create.
   npm run backup -- restore <file>               For a real recovery, into a new and empty project only.
   npm run backup -- create --local <workdir>     Back up a local stack with made-up records.
   npm run backup -- rehearse <file>              Restore that local backup in isolation and compare it.
