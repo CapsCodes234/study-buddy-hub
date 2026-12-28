@@ -42,11 +42,13 @@ export function Header({ user, subjects }: { user: string; subjects: Subject[] }
     <header ref={header} className="sticky top-0 z-30 pt-[env(safe-area-inset-top)] border-b bg-background/95 backdrop-blur">
       <a href="#workspace" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-background focus:p-3">Skip to content</a>
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 py-2 sm:px-6 lg:px-8">
-        <Link to="/" className="flex items-center gap-2 text-sm font-bold tracking-tight sm:text-base">
-          <GraduationCap aria-hidden className="size-6 text-accent" />
-          {/* On the narrowest phones the streak and the buttons need the room. The link keeps its name. */}
-          <span className="max-[349px]:sr-only">Study Buddy<span className="max-[374px]:sr-only"> Hub</span></span>
-        </Link>
+        {/* The name gives way, so that the streak and the buttons stay in this row with any font. */}
+        <div className="flex min-w-0 flex-1">
+          <Link to="/" className="flex min-w-0 items-center gap-2 text-sm font-bold tracking-tight sm:text-base">
+            <GraduationCap aria-hidden className="size-6 shrink-0 text-accent" />
+            <span className="truncate max-[349px]:sr-only">Study Buddy<span className="max-[374px]:sr-only"> Hub</span></span>
+          </Link>
+        </div>
         <nav className="order-last flex w-full items-center justify-between gap-0.5 md:order-none md:w-auto md:gap-1" aria-label="Study">
           <NavLink to="/" end className={linkStyle}><LayoutDashboard className="hidden size-4 sm:block" aria-hidden />Dashboard</NavLink>
           <DropdownMenu>
@@ -68,7 +70,7 @@ export function Header({ user, subjects }: { user: string; subjects: Subject[] }
           </DropdownMenu>
           <NavLink to="/exams" className={linkStyle}><CalendarDays className="hidden size-4 sm:block" aria-hidden />Planner</NavLink>
         </nav>
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="flex shrink-0 items-center justify-end gap-0.5 md:flex-1">
           <StreakCounter user={user} />
           <Button variant="ghost" size="icon" asChild><Link to="/settings" aria-label="Settings"><Settings className="size-4" /></Link></Button>
           <ThemeToggle />

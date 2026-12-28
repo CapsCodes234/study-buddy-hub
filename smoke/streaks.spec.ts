@@ -196,7 +196,13 @@ for (const width of [320, 355, 360, 390, 768, 1280]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     // The counter stays in the first row, beside the name of the app and the account menu.
     const middle = (selector: string) => page.locator(selector).first().evaluate(item => { const box = item.getBoundingClientRect(); return box.top + box.height / 2; });
-    expect(Math.abs(await middle('header a[href="/"]') - await middle('header button[aria-label^="Study streak"]'))).toBeLessThan(6);
+    const apart = async () => Math.abs(await middle('header a[href="/"]') - await middle('header button[aria-label^="Study streak"]'));
+    expect(await apart()).toBeLessThan(6);
+    // Fonts differ between devices. Wider letters must not push it to another row either.
+    const wider = await page.addStyleTag({ content: 'header { letter-spacing: 0.08em }' });
+    expect(await apart()).toBeLessThan(6);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    await wider.evaluate(style => (style as HTMLElement).remove());
     await counter(page).click();
     const box = await page.getByRole('dialog').boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);
