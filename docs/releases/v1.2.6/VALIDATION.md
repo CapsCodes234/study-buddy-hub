@@ -50,7 +50,7 @@ No requirement was dropped for it. The time zone now comes with each request ins
 | 5. Two devices that both save | The one that asked first got the message for the other one's outcome | Each knows its own, whoever asks first |
 | 6. Back in a time zone whose answer was still kept | A save in Honolulu was dated for Kiritimati, a day later | The date where the save was made |
 | 7. The last 7 and 30 days | Ended with a later date recorded before travelling west | Always end today. The later date is mentioned in words |
-| 8. Two saves on the same date | The second one waited 3 seconds. When the first one was undone, the study day was lost | The second one takes 11 to 17 ms and keeps its day, whether the first one is stored or undone |
+| 8. Two saves on the same date | The second one waited 3 seconds. When the first one was undone, the study day was lost | The second one doesn't wait (4 to 61 ms) and keeps its day, whether the first one is stored or undone |
 | 9. A save that ends after signing out | Its claim became part of the next visit, with a message | It goes with the visit in which it began |
 | 10. Inputs of the functions | A missing device ID used the message up. 100,000 codes were accepted | There are no inputs. The time zone header was tested empty, unreadable, unknown, invented and very long |
 | 11. The database isolation test | A step deleted the other account's records before they were compared | The other account keeps 45 days, 12 outcomes, 6 papers and its achievements during the whole test. Both accounts are compared in both directions |
@@ -74,17 +74,17 @@ The two corrections of operation are unchanged: `backup status` judges only the 
 
 ## Waiting
 
-Measured in several runs on the local database, with real connections that were held open on purpose. These are observations on one computer, not guarantees.
+Measured in repeated runs on the local database and in CI, with real connections that were held open on purpose. The longest times come from a busy computer. These are observations, not guarantees.
 
 | While a save runs | The save took | Result |
 | --- | --- | --- |
-| Another save on the same date is still open, then stored or undone | 11 to 17 ms | The day is kept either way |
-| Another device is recording achievements | 11 to 13 ms | The day is kept |
-| The whole table of study days is locked | 1,010 to 1,020 ms | The save is stored without its day. The next save on that date adds it |
+| Another save on the same date is still open, then stored or undone | 4 to 61 ms | The day is kept either way |
+| Another device is recording achievements | 4 to 126 ms | The day is kept |
+| The whole table of study days is locked | 1,003 to 1,059 ms | The save is stored without its day. The next save on that date adds it |
 
 Ten connections at once stored 200 ratings, 8 papers and 8 tasks of one student. They made one study day, and every achievement was stored once. In about half of the runs one of the nine achievements stayed without a message, and once two did. That happens when a save on one device starts before a save on another and ends after it, and the achievement needs both. The other device has already looked by then.
 
-The time of a save is exact to the microsecond. Two devices that save in the same one can't be told apart, so both show the message. This happened in about a third of the runs, because the connections of the test run in step on one computer. With eight devices made to finish a task at the same moment, it happened to 4 of 90 made-up students. For the other 86, one device showed it.
+The time of a save is exact to the microsecond. Two devices that save in the same one can't be told apart, so both show the message. This happened in 5 of 20 runs, because the connections of the test run in step on one computer. With eight devices made to finish a task at the same moment, it happened to 4 of 90 made-up students. For the other 86, one device showed it.
 
 For a student with five years of daily study and 1,500 outcomes, a summary took 12 to 23 ms. A save took 1 to 2 ms longer than without the triggers.
 
@@ -102,7 +102,7 @@ The test with several devices was tried against four more: the unique index of t
 
 - **Tests for "no message" were too easy.** They kept trying until a message had disappeared, so they could pass although one had been shown. Now they look once, after a moment. With this stricter check they still pass.
 - **The database test for streaks was rewritten,** because most of the functions it tested are gone. Checks for the starting point, for handing out messages and for device IDs went with them. The rules for study days, dates and achievements are still tested, and the isolation test is stricter than before.
-- **The test with several devices had a mistake of its own,** and CI found it after the push. To see whether another session had begun, the test read a list that Postgres doesn't renew within a transaction. If it looked too early, it waited in vain and failed. On my computer it had always looked late enough. Now it looks again each time, and it passes whichever session begins first.
+- **The test with several devices had a mistake of its own,** and CI found it after the push. To see whether another session had begun, the test read a list that Postgres doesn't renew within a transaction. If it looked too early, it waited in vain and failed. In local runs it had always looked late enough. Now it looks again each time, and it passes whichever session begins first.
 - **The same test claimed that no message ever appears on two devices.** It allows that now for two saves in the same microsecond, and for nothing else.
 - **A second row for one date is allowed now.** The tests require that the date counts once.
 - **After travelling west** the squares and counts must end today. The earlier test wanted the later date among them.
