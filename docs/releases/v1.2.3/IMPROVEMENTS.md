@@ -23,6 +23,15 @@ v1.2.3 sends one alert for all reminders that are due on a device. It has one da
 
 Measured with the real database functions, a simulated clock and simulated answers from the push service. [Reminders](../../REMINDERS.md) has all cases, the rules and the limits.
 
+## Tried on a real phone
+
+The migration has been live since 27 December 2026. On 28 December the owner set three tasks for the same minute, while the live app was still v1.2.2.
+
+- **Android phone:** the owner saw the reminder arrive on time. The database recorded one message for all three tasks.
+- **Laptop:** the push service accepted one message for all three tasks. That doesn't prove that the laptop showed it.
+
+[How v1.2.3 was checked](VALIDATION.md#after-the-migration) has the evidence and what is still open.
+
 ## Updating
 
 The grouping happens in the database, so it also works for an app that is still on v1.2.2. Only the new words need the update. Connected devices, settings and planned reminders stay as they are.

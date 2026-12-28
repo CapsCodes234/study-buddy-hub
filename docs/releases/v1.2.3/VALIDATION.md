@@ -1,10 +1,10 @@
 # How v1.2.3 was checked
 
-v1.2.3 changes three database functions, the words of the alert and one sentence in the settings. The reminder function that sends the messages is the one deployed on 23 December 2026. These checks ran on 27 December 2026, before the migration and the merge. Results from the preview and from production are in the [GitHub release](https://github.com/CapsCodes234/study-buddy-hub/releases/tag/v1.2.3).
+v1.2.3 changes three database functions, the words of the alert and one sentence in the settings. The reminder function that sends the messages is the one deployed on 23 December 2026. The first checks ran on 27 December 2026, before the migration. The owner then installed the migration on the hosted project and tried it with a real phone. Results from the preview and from the new app in production are in the [GitHub release](https://github.com/CapsCodes234/study-buddy-hub/releases/tag/v1.2.3).
+
+## Before the migration
 
 Only made-up records were used. The live project was only read, to compare its functions with the repository.
-
-## Results
 
 | Check | Result |
 | --- | --- |
@@ -22,16 +22,36 @@ The checks on QA and the browser suite ran before the version number was set. Th
 
 **Three tasks for the same minute.** With the new functions, each of two Edge profiles showed one alert, and nothing more came in the next 195 seconds. With the functions of v1.2.2, the same test failed as it should, because each profile showed two alerts in that time.
 
-**The way back.** The undo script restored exactly the functions that are live today. The 134 rules of v1.2.2 passed, and the new app still received real push messages. Run a second time, the script refuses and changes nothing. An alert that is on its way while the functions change is finished correctly in both directions.
+**The way back.** The undo script restored exactly the functions that were live before the migration. The 134 rules of v1.2.2 passed, and the new app still received real push messages. Run a second time, the script refuses and changes nothing. An alert that is on its way while the functions change is finished correctly in both directions.
 
 No test needed a second try.
 
+## After the migration
+
+The owner made and opened a new backup, then installed the migration on 27 December 2026. The live app was still v1.2.2. All checks of the hosted project since then were read-only.
+
+- **Database:** 22 migrations. The three functions match the repository exactly. Every other function and access rule is as before, and no table had gained or lost a row.
+- **Three tasks for the same minute:** On 28 December 2026 the owner set three reminders for 01:03 GMT. Two devices were connected: the installed app in Chrome on an Android phone, and Edge on a Windows laptop.
+
+| Result | Evidence |
+| --- | --- |
+| The reminder appeared on the phone at 01:03, and the planner still listed all three tasks | Seen by the owner |
+| Each of the two devices got one message for all three reminders, and the push service accepted both | Hosted database and logs |
+| No second message, retry or expired reminder by 01:16. A reminder expires after ten minutes | Hosted database and logs |
+| All 523 runs of the reminder job from 27 December 16:34 to 28 December 01:16 succeeded | Hosted database |
+
+Test notifications also appeared on the phone, in Samsung Internet and in the installed app.
+
+**Accepted isn't the same as shown.** For the phone, the owner saw the alert. For the laptop, only the acceptance by the push service is known, and that doesn't prove that the laptop showed it.
+
 ## Not checked
 
-- **The migration on the hosted project.** The Supabase CLI applied it to a local database that already had the other 21 migrations, on 26 December 2026. That wasn't repeated.
-- **Real push messages from the hosted project.** None was sent for these checks. "Showed" above means that the browser reported the notification, not that a person saw it.
-- **Phones, tablets, lock screens and a browser that is fully closed.** No physical device was used.
-- **Safari and Firefox.** The checks ran in Edge, and in Chrome on CI.
+- **The new words of the alert on a phone.** The live app was still v1.2.2, which says "You have a study reminder. Open your planner."
+- **Whether the scheduled reminder appeared on the laptop.**
+- **A scheduled reminder in Samsung Internet.** It had signed out before 01:03.
+- **Failed and late messages on the hosted project.** None occurred. CI and QA cover them.
+- **iPhones, tablets, lock screens and a browser that is fully closed.**
+- **Safari and Firefox.** The browser suite ran in Edge, and in Chrome on CI.
 
 ## Before the student pilot
 
