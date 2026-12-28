@@ -23,7 +23,7 @@ A completed chapter with a planned deadline gets a message for finishing early, 
 3. The records are read again and contain it.
 4. The achievement is new for the account.
 
-A streak needs no rating or paper of this tab: a finished task can complete it too. It is announced on the day it is reached.
+A streak can also be completed by a finished task. It is announced in the tab whose save completed it, on the day it is reached.
 
 Everything earned by one save shares one message, and of several counts only the highest is named. All other changes are noted without a message: work from another device, imports, restored subjects, and outcomes that were deleted or moved.
 
@@ -31,16 +31,18 @@ An achievement stays on the list when it is lost. Rating an outcome down and up 
 
 ## The account's list
 
-The database keeps the list for the account. When the records show something that isn't on it, the app calls `take_milestones`. This function works out the achievements from the saved records, adds the new ones, and returns them to the device that asked first. Other devices get nothing, so an achievement is announced on one device only.
+The database keeps the list for the account. When the records show something that isn't on it, the app calls `take_milestones`. This function works out the achievements from the saved records and adds the new ones. Then it hands the app those that this tab has earned, if no other device has shown them yet.
 
-The first call for an account records everything reached so far and returns nothing. An existing student therefore gets no flood of messages.
+Recording and showing are separate. A device or tab that only looks on can record an achievement, but its message stays reserved for the one whose save earned it.
+
+The list starts just before the first rating or paper is stored, or when the app first looks. What the records show at that moment is history, so an existing student gets no flood of messages. What the save itself earns is news. Nothing in the app waits for the list: an achievement earned while it still loads is shown when it arrives. If the connection fails, the app tries again up to three times.
 
 The browser also keeps a list, under `study-buddy-hub:achievements:<account ID>`. It dates from v1.2.5 and holds counts and record IDs, no names or other study content. Today it does two things:
 
-- It silences what this browser has celebrated before. It is never sent to the server and can't create an achievement.
-- It decides alone if the database doesn't have the functions yet, as in v1.2.5.
+- It silences what this browser already knew when the page was opened. It is never sent to the server and can't create an achievement.
+- It decides alone if the database doesn't have the functions yet, as in v1.2.5. Then each browser has its own list.
 
-**Limits.** If the connection or the browser fails between recording and showing, the message is left out. The achievement itself stays. A missing message was preferred to a repeated one.
+**Limits.** If the page is closed or reloaded before the message appears, the message is left out. The achievement itself stays. A missing message was preferred to a repeated one.
 
 ## Study streaks
 
@@ -57,6 +59,7 @@ Any number of these on one date makes one study day. Reopening a task and finish
 
 ### How the streak is counted
 
+- The app shows "today is done" only if today's own date is recorded.
 - A streak is a row of dates without a gap. It stays alive through the day after the last study day and ends when that day ends.
 - Best streak and total study days stay when a streak ends.
 - The date is the student's own, worked out from the server's clock and the time zone that the device last reported. A wrong clock on the device has no effect. Past days never move.

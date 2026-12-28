@@ -9,7 +9,7 @@ v1.2.6 brings back study streaks and the Study Momentum card, now for the accoun
 - **A study day** is a day on which you rate an outcome, record a marked paper or finish a planner task. Opening the app isn't enough.
 - **You have until the end of the next day** to continue a streak. If it ends, your best streak and total stay.
 - **Streaks of 7, 14, 30, 60 and 100 days are celebrated,** once each.
-- **It follows your account.** Study on your phone and see it on your computer. An achievement is announced on one device only.
+- **It follows your account.** Study on your phone and see it on your computer. An achievement is announced once, on the device where you earned it.
 
 Counting starts with this version. Your earlier work isn't included, because its dates can't be known reliably.
 
