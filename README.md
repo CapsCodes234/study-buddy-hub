@@ -6,9 +6,9 @@ Study Buddy Hub helps students plan revision, from school subjects and A Levels 
 
 ![Study dashboard with three example subjects, what to revise next, recent papers and coming dates](docs/releases/v1.2.1/dashboard.png)
 
-## What's new in v1.2.4
+## What's new in v1.2.5
 
-The welcome page offers to install the app, with one button where the browser allows it and short steps elsewhere. Not now is respected, and Settings keeps the option. [What changed and why](docs/releases/v1.2.4/IMPROVEMENTS.md)
+Finished chapters, mastered subjects and milestones are celebrated again, once each and only after your work is saved. [What changed and why](docs/releases/v1.2.5/IMPROVEMENTS.md)
 
 From v1.2.3: reminders that are due together arrive as one notification, and none of them expires because it had to wait for the others. [More about v1.2.3](docs/releases/v1.2.3/IMPROVEMENTS.md)
 

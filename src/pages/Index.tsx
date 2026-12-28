@@ -8,6 +8,7 @@ import { WorkspaceNotice } from '@/components/layout/WorkspaceNotice';
 import { SubjectSelectionGate } from '@/components/subjects/SubjectSelectionGate';
 import { AuthLoadingScreen } from '@/components/auth/AuthLoadingScreen';
 import { Button } from '@/components/ui/button';
+import { useCelebrations } from '@/features/achievements/useCelebrations';
 import { useAuth } from '@/features/auth/useAuth';
 import { useResolvedSubjects } from '@/features/subjects/useResolvedSubjects';
 import { useArchivedUserSubjects } from '@/features/subjects/useUserSubjects';
@@ -100,6 +101,7 @@ export default function Index() {
   useEffect(() => { setDeniedUser(restricted ? userId : ''); }, [restricted, userId]);
   const loaded = !!(profile && selections && !study.missing);
   const available = loaded && !restricted;
+  useCelebrations(available && !failed && !pending, { user: userId, subjects, topics, data: study.data });
   const picking = !subjects.length && (pathname === '/' || /^\/exams\/?$/.test(pathname));
   const title = restricted ? undefined : subjects.find(subject => subject.id === pathname.split('/')[1])?.name;
   useEffect(() => {
