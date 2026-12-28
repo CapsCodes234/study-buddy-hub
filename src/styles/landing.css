@@ -16,6 +16,20 @@ html:has(.landing-page) {
   scroll-padding-top: 5rem;
 }
 
+/* Keeps what has the keyboard focus above the invitation. */
+html:has(.landing-install) {
+  scroll-padding-bottom: 15rem;
+}
+
+.landing-install {
+  animation: landing-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* An update uses the same corner and comes first. */
+body:has(> [aria-label="Application update"]) .landing-install {
+  display: none;
+}
+
 .landing-hero {
   background:
     linear-gradient(hsl(var(--border) / 0.28) 1px, transparent 1px),
@@ -393,6 +407,7 @@ html:has(.landing-page) {
 }
 
 .theme-high-contrast .landing-feature-card,
+.theme-high-contrast .landing-install,
 .theme-high-contrast .landing-preview-frame,
 .theme-high-contrast .landing-spotlight-visual {
   border-width: 2px;

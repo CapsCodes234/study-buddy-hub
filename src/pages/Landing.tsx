@@ -2,6 +2,7 @@ import { FeatureShowcase } from "@/components/landing/FeatureShowcase";
 import { FinalCta } from "@/components/landing/FinalCta";
 import { HeroSection } from "@/components/landing/HeroSection";
 import { HowItWorks } from "@/components/landing/HowItWorks";
+import { InstallInvitation } from "@/components/landing/InstallInvitation";
 import { LandingFooter } from "@/components/landing/LandingFooter";
 import { LandingNav } from "@/components/landing/LandingNav";
 import { ProductSpotlight } from "@/components/landing/ProductSpotlight";
@@ -14,6 +15,7 @@ export default function Landing() {
         Skip to main content
       </a>
       <LandingNav />
+      <InstallInvitation />
       <main id="main-content" tabIndex={-1}>
         <HeroSection />
         <FeatureShowcase />

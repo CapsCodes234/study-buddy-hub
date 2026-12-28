@@ -48,7 +48,7 @@ Prefer a small fix forward if students can still work and their records are safe
 4. **Remember what stays.** Vercel stops publishing `main` automatically until you promote a deployment again. Installed apps offer the older version as an update, and open tabs keep the newer one until the student accepts.
 5. **After the fix is live,** resume reminders and send yourself a test.
 
-A rollback from v1.2.3 to v1.2.2, v1.2.1 or v1.2.0 needs no database step and no reminder pause. All three also work with [grouped reminders](REMINDERS.md) in the database.
+A rollback from v1.2.4 to v1.2.3, v1.2.2, v1.2.1 or v1.2.0 needs no database step and no reminder pause. All of them also work with [grouped reminders](REMINDERS.md) in the database.
 
 ### Pause reminders
 

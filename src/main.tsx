@@ -2,6 +2,7 @@ import { Component, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AuthLoadingScreen } from './components/auth/AuthLoadingScreen';
 import { registerUpdates } from './appUpdates';
+import './lib/install';
 import './index.css';
 
 function Unavailable() {
