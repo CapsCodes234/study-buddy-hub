@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { useLocation, Link, NavLink } from 'react-router-dom';
 import { BookOpen, CalendarDays, ChevronDown, GraduationCap, LayoutDashboard, Settings } from 'lucide-react';
 import { UserAccountMenu } from '@/components/auth/UserAccountMenu';
+import { StreakCounter } from '@/components/streaks/StreakCounter';
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -29,7 +30,7 @@ function useScrollPadding() {
   return header;
 }
 
-export function Header({ subjects }: { subjects: Subject[] }) {
+export function Header({ user, subjects }: { user: string; subjects: Subject[] }) {
   const header = useScrollPadding();
   const { pathname } = useLocation();
   const selected = subjects.find(subject => subject.id === pathname.split('/')[1]);
@@ -43,7 +44,8 @@ export function Header({ subjects }: { subjects: Subject[] }) {
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 py-2 sm:px-6 lg:px-8">
         <Link to="/" className="flex items-center gap-2 text-sm font-bold tracking-tight sm:text-base">
           <GraduationCap aria-hidden className="size-6 text-accent" />
-          <span>Study Buddy<span className="hidden min-[355px]:inline"> Hub</span></span>
+          {/* On the narrowest phones the streak and the buttons need the room. The link keeps its name. */}
+          <span className="max-[349px]:sr-only">Study Buddy<span className="max-[374px]:sr-only"> Hub</span></span>
         </Link>
         <nav className="order-last flex w-full items-center justify-between gap-0.5 md:order-none md:w-auto md:gap-1" aria-label="Study">
           <NavLink to="/" end className={linkStyle}><LayoutDashboard className="hidden size-4 sm:block" aria-hidden />Dashboard</NavLink>
@@ -67,6 +69,7 @@ export function Header({ subjects }: { subjects: Subject[] }) {
           <NavLink to="/exams" className={linkStyle}><CalendarDays className="hidden size-4 sm:block" aria-hidden />Planner</NavLink>
         </nav>
         <div className="flex shrink-0 items-center gap-0.5">
+          <StreakCounter user={user} />
           <Button variant="ghost" size="icon" asChild><Link to="/settings" aria-label="Settings"><Settings className="size-4" /></Link></Button>
           <ThemeToggle />
           <UserAccountMenu />

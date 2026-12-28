@@ -138,6 +138,8 @@ export type BackendOptions = {
   tables?: Tables;
   /** A new student still has the welcome dialog and no subjects. */
   onboarded?: boolean;
+  /** Earlier study days, counted back from today: 1 is yesterday. Null stands for a database without study streaks. */
+  studied?: number[] | null;
 };
 
 export class Backend {
@@ -147,9 +149,14 @@ export class Backend {
   gate: Promise<void> = Promise.resolve();
   /** Return true to answer a request with a server error. */
   fails: (request: Request) => boolean = () => false;
+  /** Study days and achievements, kept like the functions of the migration do. */
+  days: Set<string> | null;
+  milestones = new Map<string, 'waiting' | 'taken'>();
+  private zone = 'UTC';
   private created = 0;
 
-  constructor({ tables = {}, onboarded = true }: BackendOptions = {}) {
+  constructor({ tables = {}, onboarded = true, studied = [] }: BackendOptions = {}) {
+    this.days = studied && new Set(studied.map(ago => this.date(ago)));
     this.tables = {
       user_subjects: [], custom_syllabus_nodes: [], user_syllabus_progress: [], syllabus_notes: [], chapter_deadlines: [],
       calendar_events: [], paper_attempts: [], custom_components: [], weekly_reflections: [], custom_subjects: [], syllabuses: [], syllabus_versions: [],
@@ -191,6 +198,7 @@ export class Backend {
     if (this.fails(request)) return reply(503, { message: 'Fixture failure' });
     if (url.pathname.startsWith('/auth/v1/')) return this.auth(url, method, body, reply);
     if (url.pathname.startsWith('/functions/v1/')) return reply(200, { publicKey: 'fixture', devices: [] });
+    if (!this.days && /\/(study_summary|take_milestones)$/.test(url.pathname)) return reply(404, { code: 'PGRST202', message: 'Could not find the function' });
     if (url.pathname.startsWith('/rest/v1/rpc/')) {
       const result = this.rpc(url.pathname.slice('/rest/v1/rpc/'.length), body);
       return result === undefined ? reply(501, { message: 'Not part of this fixture: ' + url.pathname }) : reply(200, result);
@@ -199,6 +207,7 @@ export class Backend {
     if (!table) return reply(404, { message: 'Unknown fixture table ' + url.pathname });
     if (method === 'POST') {
       for (const row of [body].flat()) table.push({ ...base, id: this.id(), ...this.defaults(url.pathname), ...row });
+      if (url.pathname.endsWith('/paper_attempts')) this.study();
       return reply(201);
     }
     let rows = table.filter(row => [...url.searchParams].every(([name, value]) => matches(row, name, value)));
@@ -232,6 +241,54 @@ export class Backend {
     return {};
   }
 
+  /** The date in the zone the page reported last. */
+  private date(ago = 0) {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: this.zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(Date.now());
+    return new Date(Date.parse(parts) - ago * 86_400_000).toISOString().slice(0, 10);
+  }
+
+  private streak() {
+    let length = 0;
+    while (this.days.has(this.date(length))) length++;
+    return length;
+  }
+
+  /** A save that counts as study. */
+  private study() {
+    if (!this.days || this.days.has(this.date())) return;
+    this.days.add(this.date());
+    for (const goal of [7, 14, 30, 60, 100]) if (this.streak() >= goal && !this.milestones.has('streak:' + goal)) this.milestones.set('streak:' + goal, 'waiting');
+  }
+
+  private summary(zone: string) {
+    this.zone = zone;
+    const all = [...this.days].sort();
+    const runs: number[] = [];
+    all.forEach((date, i) => { runs.push(i && Date.parse(date) - Date.parse(all[i - 1]) === 86_400_000 ? runs[i - 1] + 1 : 1); });
+    return { today: this.date(), current: all.at(-1) >= this.date(1) ? runs.at(-1) : 0, best: Math.max(0, ...runs), total: all.length,
+      days: all.filter(date => date > this.date(30)), started: this.milestones.has('start'), waiting: [...this.milestones.values()].includes('waiting'),
+      milestones: [...this.milestones.keys()].filter(code => code !== 'start') };
+  }
+
+  private take() {
+    const first = !this.milestones.has('start');
+    const live = (table: string) => this.tables[table].filter(row => !row.deleted_at);
+    const outcomes = live('custom_syllabus_nodes').filter(row => row.node_type === 'learning_outcome').map(row => {
+      const parent = live('custom_syllabus_nodes').find(item => item.id === row.parent_id);
+      return { subject: 'subject:' + row.user_subject_id, chapter: 'chapter:' + (parent?.node_type === 'subtopic' ? parent.parent_id : parent?.id),
+        confident: live('user_syllabus_progress').some(item => item.custom_syllabus_node_id === row.id && item.confidence_status === 'green') };
+    });
+    const groups = new Set(outcomes.flatMap(row => [row.subject, row.chapter]));
+    const reached = [
+      ...[1, 10, 25, 50, 100].filter(goal => outcomes.filter(row => row.confident).length >= goal).map(goal => 'outcomes:' + goal),
+      ...[1, 5, 10, 25].filter(goal => live('paper_attempts').length >= goal).map(goal => 'papers:' + goal),
+      ...[...groups].filter(code => outcomes.every(row => row.confident || (row.subject !== code && row.chapter !== code))),
+    ].filter(code => !this.milestones.has(code));
+    const fresh = [...reached, ...[...this.milestones].filter(([, state]) => state === 'waiting').map(([code]) => code)];
+    for (const code of ['start', ...fresh]) this.milestones.set(code, 'taken');
+    return { fresh: first ? [] : fresh };
+  }
+
   private rpc(name: string, p: Row): unknown {
     const row = (table: string, id: string) => this.tables[table].find(item => item.id === id);
     const change = (table: string, id: string, values: Row) => {
@@ -249,7 +306,13 @@ export class Backend {
     };
     const remove = { deleted_at: new Date().toISOString() };
     switch (name) {
-      case 'set_syllabus_progress': return upsert('user_syllabus_progress', { confidence_status: p.p_confidence_status });
+      case 'study_summary': return this.summary(p.p_zone);
+      case 'take_milestones': return this.take();
+      case 'set_syllabus_progress': {
+        const before = this.tables.user_syllabus_progress.find(item => item.custom_syllabus_node_id === target.custom_syllabus_node_id && !item.deleted_at);
+        if (p.p_confidence_status && p.p_confidence_status !== before?.confidence_status) this.study();
+        return upsert('user_syllabus_progress', { confidence_status: p.p_confidence_status });
+      }
       case 'set_syllabus_note': return upsert('syllabus_notes', { content: p.p_content });
       case 'soft_delete_syllabus_note': return change('syllabus_notes', p.p_note_id, remove);
       case 'update_custom_syllabus_node_if_version':
@@ -259,6 +322,7 @@ export class Backend {
         return change('chapter_deadlines', p.p_deadline_id, { due_at: p.p_due_at, status: p.p_status, reminder_enabled: p.p_reminder_enabled });
       case 'soft_delete_chapter_deadline': return change('chapter_deadlines', p.p_deadline_id, remove);
       case 'set_planner_completion':
+        if (p.p_done && !row('calendar_events', p.p_id)?.completed_at) this.study();
         return change('calendar_events', p.p_id, { completed_at: p.p_done ? new Date().toISOString() : null });
       case 'save_planner_event': return change('calendar_events', p.p_id, { title: p.p_title, description: p.p_notes, start_at: p.p_start,
         end_at: p.p_end, is_all_day: p.p_all_day, priority: p.p_priority, reminder_enabled: p.p_reminder, reminder_minutes: p.p_minutes,

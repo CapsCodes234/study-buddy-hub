@@ -1,13 +1,14 @@
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, BookOpen, CalendarPlus, FileText, Plus } from 'lucide-react';
 import { useAuth } from '@/features/auth/useAuth';
+import { StudyMomentum } from '@/components/streaks/StudyMomentum';
 import { Agenda, ConfidenceBar, Priorities, RecentAttempts } from '@/components/study/Summary';
 import { Button } from '@/components/ui/button';
 import { displayDate, summarize, type Workspace } from '@/features/study/model';
 import { destination } from '@/features/subjects/destinations';
 import { useToday } from '@/features/study/useToday';
 
-export default function Dashboard({ subjects, topics, data }: Workspace) {
+export default function Dashboard({ user, subjects, topics, data }: Workspace) {
   const { profile } = useAuth();
   const today = useToday();
   const summary = summarize(topics, data.attempts);
@@ -79,6 +80,7 @@ export default function Dashboard({ subjects, topics, data }: Workspace) {
         <RecentAttempts attempts={data.attempts} subjects={subjects} />
       </div>
       <div className="min-w-0 space-y-5">
+        <StudyMomentum user={user} />
         <Priorities topics={topics} subjects={subjects} deadlines={data.deadlines} />
         <Agenda data={data} topics={topics} subjects={subjects} />
       </div>

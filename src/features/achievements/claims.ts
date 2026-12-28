@@ -67,6 +67,8 @@ export function confirmClaims(user: string, topics: Topic[], data: StudyData) {
     return false;
   });
   return (item: Achievement) => {
+    // The server gives a streak to one device only, on the day it was reached.
+    if (item.kind === 'streak') return true;
     if (item.kind === 'papers') return paper;
     if (item.kind === 'outcomes') return rated.length > 0;
     return rated.some(topic => item.id === (item.kind === 'chapter' ? topic.chapterId : topic.node.user_subject_id));

@@ -19,7 +19,7 @@ const attempt = (operation: string) => ({ id: operation, client_operation_id: op
 const work = (topics: Topic[], attempts: Attempt[] = [], owner = user): Workspace =>
   ({ user: owner, subjects: [subject], topics, data: { ...emptyStudy, attempts } });
 const open = (records: Workspace, ready = true) =>
-  renderHook(({ ready, records }) => useCelebrations(ready, records), { initialProps: { ready, records } });
+  renderHook(({ ready, records }) => useCelebrations(ready, records, null, async () => []), { initialProps: { ready, records } });
 const rate = (outcome: string, version: number) => act(async () => { await claimRating(user, outcome, async () => ({ version })); });
 const stored = (owner = user) => JSON.parse(localStorage.getItem('study-buddy-hub:achievements:' + owner));
 
@@ -171,5 +171,98 @@ describe('celebrations', () => {
     expect(request).toHaveBeenCalled();
     expect(shown()).toEqual([]);
     vi.unstubAllGlobals();
+  });
+});
+
+describe('celebrations that belong to the account', () => {
+  type Account = Parameters<typeof useCelebrations>[2];
+  type Props = { records: Workspace; account: Account };
+  const list = (milestones: string[] = [], more = {}): Account => ({ started: true, waiting: false, milestones, ...more });
+  const signIn = (records: Workspace, account: Account, take: (codes: string[]) => Promise<string[]>) =>
+    renderHook(({ records, account }: Props) => useCelebrations(true, records, account, take), { initialProps: { records, account } });
+  const settle = () => act(async () => { await new Promise(done => setTimeout(done)); });
+
+  it('waits until the list of the account is known', async () => {
+    const take = vi.fn(async () => ['chapter:c', 'outcomes:1', 'subject:us']);
+    const { rerender } = signIn(work([topic('1', 'Amber')]), undefined, take);
+    await rate('1', 2);
+    const records = work([topic('1', 'Green', 2)]);
+    rerender({ records, account: undefined });
+    await settle();
+    expect(take).not.toHaveBeenCalled();
+    expect(stored()).toBeNull();
+    rerender({ records, account: list() });
+    await settle();
+    expect(shown()).toEqual(['Mathematics Mastered!']);
+  });
+  it('asks for nothing when there is nothing new', async () => {
+    const take = vi.fn(async () => []);
+    signIn(work([topic('1', 'Green')]), list(['chapter:c', 'outcomes:1', 'subject:us']), take);
+    await settle();
+    expect(take).not.toHaveBeenCalled();
+    expect(stored().codes).toContain('chapter:c');
+  });
+  it('is silent about history: the first call and an existing student', async () => {
+    const take = vi.fn(async () => []);
+    signIn(work([topic('1', 'Green')]), list([], { started: false }), take);
+    await settle();
+    expect(take).toHaveBeenCalledTimes(1);
+    expect(shown()).toEqual([]);
+  });
+  it('is silent if another device was given the achievement', async () => {
+    const { rerender } = signIn(work([topic('1', 'Amber')]), list(), async () => []);
+    await rate('1', 2);
+    rerender({ records: work([topic('1', 'Green', 2)]), account: list() });
+    await settle();
+    expect(shown()).toEqual([]);
+  });
+  it('is silent about what this browser celebrated before the account had a list', async () => {
+    localStorage.setItem('study-buddy-hub:achievements:' + user, JSON.stringify({ version: 1, codes: ['outcomes:1', 'chapter:c', 'subject:us'] }));
+    const { rerender } = signIn(work([topic('1', 'Amber')]), list(), async codes => codes);
+    await rate('1', 2);
+    rerender({ records: work([topic('1', 'Green', 2)]), account: list() });
+    await settle();
+    expect(shown()).toEqual([]);
+  });
+  it('announces a streak once, together with what else the save earned', async () => {
+    const take = vi.fn(async () => ['chapter:c', 'outcomes:1', 'streak:7', 'subject:us']);
+    const { rerender } = signIn(work([topic('1', 'Amber')]), list(), take);
+    await rate('1', 2);
+    rerender({ records: work([topic('1', 'Green', 2)]), account: list([], { waiting: true }) });
+    await settle();
+    expect(shown()).toEqual(['Mathematics Mastered!']);
+    expect(vi.mocked(toast).mock.calls[0][1].description).toContain('a 7-day streak');
+  });
+  it('announces a streak from a planner task, which no rating or paper claims', async () => {
+    signIn(work([]), list([], { waiting: true }), async () => ['streak:14']);
+    await settle();
+    expect(shown()).toEqual(['14-day study streak!']);
+  });
+  it('keeps the request behind the save first when two overlap', async () => {
+    const answers: ((codes: string[]) => void)[] = [];
+    const take = vi.fn(() => new Promise<string[]>(done => { answers.push(done); }));
+    const { rerender } = signIn(work([topic('1', 'Amber')]), list(), take);
+    await rate('1', 2);
+    const records = work([topic('1', 'Green', 2)]);
+    rerender({ records, account: list() });
+    rerender({ records, account: list([], { waiting: true }) });
+    await settle();
+    expect(take).toHaveBeenCalledTimes(1);
+    await act(async () => { answers[0](['outcomes:1']); });
+    await settle();
+    await act(async () => { answers[1]([]); });
+    expect(shown()).toEqual(['Your first confident outcome!']);
+  });
+  it('shows nothing after a failure, and nothing to the next account', async () => {
+    let answer: (codes: string[]) => void;
+    const account = renderHook(({ id }) => useCelebrationsOf(id), { initialProps: { id: user } });
+    const failing = signIn(work([]), list([], { waiting: true }), async () => { throw Error('offline'); });
+    await settle();
+    failing.unmount();
+    signIn(work([]), list([], { waiting: true }), () => new Promise(done => { answer = done; }));
+    await settle();
+    account.rerender({ id: 'someone-else' });
+    await act(async () => { answer(['streak:7']); });
+    expect(shown()).toEqual([]);
   });
 });

@@ -12,7 +12,7 @@ export const paperMilestones = [1, 5, 10, 25];
 
 type Count<Kind> = { code: string; kind: Kind; count: number };
 type Whole<Kind> = { code: string; kind: Kind; id: string; name: string };
-export type Achievement = Count<'outcomes'> | Count<'papers'> | Whole<'chapter'> | Whole<'subject'>;
+export type Achievement = Count<'outcomes'> | Count<'streak'> | Count<'papers'> | Whole<'chapter'> | Whole<'subject'>;
 
 type Records = Pick<Workspace, 'subjects' | 'topics' | 'data'>;
 
@@ -37,6 +37,10 @@ export function achieved({ subjects, topics, data }: Records): Achievement[] {
   }
   return found;
 }
+
+/** Streaks are counted by the server, so they arrive as codes. */
+export const streaksIn = (codes: string[]): Achievement[] => codes.filter(code => code.startsWith('streak:'))
+  .map(code => ({ code, kind: 'streak', count: Number(code.slice(7)) }));
 
 export type DeadlineResult = 'early' | 'on time' | 'late' | 'none';
 
