@@ -20,7 +20,7 @@ Counting starts with this version. Your earlier work isn't included, because its
 | Before accounts | Now |
 | --- | --- |
 | Counted in the browser | Counted by the database, in the same step as the saved work |
-| Days in UTC | The student's own date, from the server's clock |
+| Days in UTC | The student's own date, from the server's clock and the time zone of the device |
 | "Don't lose your streak!" with a pulsing warning | "A little study today will keep your streak going." |
 | A "30-day rate" that could pass 100% | The number of study days in the last 30 |
 | Activity "Strong", "Moderate" or "Low" in green, amber and red | Study days, without a verdict |

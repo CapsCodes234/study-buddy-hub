@@ -12,8 +12,8 @@ Study Buddy Hub is a React and TypeScript single-page app. Vercel serves the bui
 | Stages and long syllabuses | Outcomes keep their stage and page. The chapter list resolves the page first, then opens the chapter | [Academic stages](releases/v1.2/V1_2_ACADEMIC_STAGES.md) |
 | Catalogue | Cambridge subject names and codes only. Students supply their own outcomes | [Catalogue](releases/v1.2/V1_2_CATALOGUE.md) |
 | Reminders | A database job runs each minute and calls the function only when something is due. One alert covers everything due on a device and never names a subject or task | [Reminders](REMINDERS.md), [notification design](releases/v1.2/V1_2_NOTIFICATION_ARCHITECTURE.md) |
-| Achievements | A save in this tab makes a claim. When the records read back confirm it, the database records what is new for the account and gives it to this tab, unless another device has shown it. Tabs that only look on get nothing | [Achievements](MOTIVATION.md) |
-| Study streaks | Database triggers record one study day for each account and local date, in the same transaction as the saved work. One summary feeds the header, the dashboard and the milestones | [Study streaks](MOTIVATION.md#study-streaks) |
+| Achievements | The database works them out from the saved records and keeps each with the time of the save that earned it. A tab celebrates those that carry the time of one of its own saves. Reading them changes nothing | [Achievements](MOTIVATION.md) |
+| Study streaks | Database triggers record the study day in the same transaction as the saved work. The app sends the time zone with each save. One summary feeds the header, the dashboard and the achievements | [Study streaks](MOTIVATION.md#study-streaks) |
 | Installed app | The shell works offline, study records don't. An update waits until the student accepts it. `src/lib/install.ts` holds the browser's installation offer for the welcome page and Settings | [Caching](architecture/V1_1.md#caching-and-recovery) |
 | Backups | Encrypted exports that the owner makes and tests | [Backup and recovery](BACKUP_AND_RECOVERY.md) |
 

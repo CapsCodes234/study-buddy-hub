@@ -2,68 +2,109 @@
 
 Checked on 28 December 2026, on a Windows computer with Node 24 and Edge, using made-up records only. The migration ran on an isolated local database and in CI, never on the hosted project. No hosted account was created and no hosted record was read or changed.
 
-An independent review of the first version (`5650a92`) found eight defects. All eight were real and were reproduced on that version. All have tests now. The table under [Review findings](#review-findings) lists them.
+Two independent reviews found defects: eight in the first version (`5650a92`) and eleven in the corrected one (`0c71b65`). All were real and were reproduced on the reviewed version. All have permanent tests. Most of the eleven had one cause, so the design was [made simpler](#what-was-simplified) instead of patched again.
 
 | Check | Result |
 | --- | --- |
 | Types and lint | No type errors. No lint errors and 5 known warnings |
-| Unit tests | 314 of 314, 18 of them new since the review |
-| [Browser suite](../../OPERATIONS.md#which-checks-run-where) on the production build | 139 of 139, 9 of them new since the review |
-| Database rules | 320 of 320, 40 of them new since the review. The database lint found nothing |
-| Eight devices of one student at once, two more looking on | 200 ratings, 8 papers and 8 tasks made one study day. Each achievement was stored once and given to one device that saved. The other two got nothing |
-| Two saves on neighbouring dates at the same moment | Streaks of 7, 14, 30, 60 and 100 days were reached whichever date came first. The saves were held open until they really overlapped |
+| Unit tests | 344 of 344 |
+| [Browser suite](../../OPERATIONS.md#which-checks-run-where) on the production build | 149 of 149 |
+| Database rules | 331 of 331. The database lint found nothing |
+| Several devices at the same moment | 17 of 17, see [waiting](#waiting) |
 | Subject catalogue, backup tool, runtime package audit | Passed, no known vulnerabilities |
-| The app in a browser with the real database functions | 6 of 6: a streak of seven days, two devices, a first achievement before the first summary, a device that looks on first, a late summary, and a change of account during a request |
-| v1.2.4 and v1.2.5 with the changed database | Both work as before, and their ratings count as study |
+| The app in a browser with the real database functions | 8 of 8: ratings, a task and a paper, lost answers, two writing devices in both orders, two time zones there and back, and late answers after a change of account |
+| v1.2.4 and v1.2.5 with the changed database | Both work as before. They send no time zone, and their ratings count as study in UTC |
 | Existing signed-in journeys with the changed database | 9 of 9 |
-| Undoing the migration and bringing it back | 18 of 18 steps, see below |
+| The migration on a database that already holds a student's records | Every existing row stayed the same. Earlier achievements were recorded with their own times and not announced |
+| Undoing the migration and bringing it back | 19 of 19 steps, see [below](#undo-and-recovery) |
 | Update from v1.2.4 through v1.2.5, from v1.2.5, and from v1.2.4 directly | All three worked for a signed-in student. Sign-in, theme, records and typed text in a second tab were kept. No earlier achievement was announced |
-| Update of an installed v1.2.5, on local copies | Worked. All 52 stored files came from the new build |
-| Manifest and reminder worker | Identical to v1.2.4 |
-| Size compared with v1.2.5 | 4.5 KB more to download, compressed |
+| Update of an installed v1.2.5, on local copies | Worked. All 51 stored files came from the new build |
+| Size compared with v1.2.5 | 3.1 KB more to download, compressed |
 
-With 100 students and five years of daily study in the local database, a summary took about 5 ms, or about 75 ms when the device reported a new time zone. Recording achievements for 1,500 outcomes took 8 to 22 ms. Later ratings of a day took 1 to 3 ms longer than without the triggers.
+## What was simplified
 
-## Review findings
+The reviewed version gave each achievement to one device. For that the browser made claims, and the database kept a starting point, device IDs, a mark for each message handed out, and a lock for each account. Each of these could fail, come late, or outlive the visit it belonged to. Findings 1 to 5, 9 and 10 below are such cases, and so were the first two of the first review.
 
-"Before" is the reviewed version, "after" the corrected one. The browser tests ran on both builds.
+Nothing is handed out any more. All rows of one save carry the same server time, so an achievement is stored with the time of the save that earned it. A tab celebrates those with the time of one of its own saves. Everything else is reading, which can fail or repeat without consequences.
+
+| | Reviewed version | Now |
+| --- | --- | --- |
+| Functions and triggers in the database | 11 and 7 | 5 and 4 |
+| Functions the app can call, and their inputs | 2, with a zone, codes and a device ID | 1, without inputs |
+| Locks for each account | 1 | None |
+| Lines in the migration | 285 | 175 |
+| Lines of app code for streaks and achievements | 433 | 276 |
+
+No requirement was dropped for it. The time zone now comes with each request instead of being remembered.
+
+## Second review
+
+"Before" is the reviewed version, "after" the present one.
 
 | Finding | Before | After |
 | --- | --- | --- |
-| 1. The first achievement was lost while the account's list started | The database called it history. In the browser no message appeared while the first summary was on its way | The list starts just before the save. The message appears when the summary arrives, without history |
-| 2. A device that looked on took the message | The saving device got nothing. A second tab did the same through the browser's list | It records and takes nothing, in both orders, on devices and in tabs |
-| 3. Dates out of order missed their streak | Seven days in a row without the achievement, also with two saves at once | Reached for all five lengths, in either order |
-| 4. A failed achievement removed the study day | Six days instead of seven | The day stays, and the next look or study day adds the achievement |
-| 5. An old summary stayed on screen | The first summary, requested before a save, replaced the newer state | It is dropped, and another one is requested after every study save |
-| 6. "Today" meant different things after travelling west | "Today is done" while the squares showed today as open | All places use today's own date, and a new time zone is noticed while the app is open |
-| 7. Work on deleted or archived material counted | A deleted outcome, a chapter, a deleted paper and an archived subject each made a study day | None does, nor does a task of an archived subject |
-| 8. Streaks of the last account stayed in memory | Still there after another account signed in, also a request on its way | Removed at once. A late answer changes nothing |
+| 1. Signing out and in again repeated a streak message | The second visit showed "7-day study streak!" again | It shows only what the second visit earned |
+| 2. A lost answer, then a refresh | No message, however long one waited | The message comes with the next answer, once |
+| 3. A streak that ended long ago | Offered as new on the first day of the next streak | Recorded with the day it was reached, and not announced |
+| 4. The first achievement when the list could not be started | A busy lock made the save wait 2 seconds, and the achievement counted as history | There is no start and no lock. After three failed answers the message still came, and the rating saved in the meantime was untouched |
+| 5. Two devices that both save | The one that asked first got the message for the other one's outcome | Each knows its own, whoever asks first |
+| 6. Back in a time zone whose answer was still kept | A save in Honolulu was dated for Kiritimati, a day later | The date where the save was made |
+| 7. The last 7 and 30 days | Ended with a later date recorded before travelling west | Always end today. The later date is mentioned in words |
+| 8. Two saves on the same date | The second one waited 3 seconds. When the first one was undone, the study day was lost | The second one takes 11 to 17 ms and keeps its day, whether the first one is stored or undone |
+| 9. A save that ends after signing out | Its claim became part of the next visit, with a message | It goes with the visit in which it began |
+| 10. Inputs of the functions | A missing device ID used the message up. 100,000 codes were accepted | There are no inputs. The time zone header was tested empty, unreadable, unknown, invented and very long |
+| 11. The database isolation test | A step deleted the other account's records before they were compared | The other account keeps 45 days, 12 outcomes, 6 papers and its achievements during the whole test. Both accounts are compared in both directions |
 
-Two problems of operation were corrected too. `backup status` reported "Last opened with your passphrase" for an earlier backup as if it covered the newest one. Now only the newest file itself counts, compared by its content. And the undo script waits a limited time for a busy table.
+## First review
+
+These corrections are still in place, and their tests still pass.
+
+| Finding | Now |
+| --- | --- |
+| 1. The first achievement was lost while the account's list started | Nothing has to start. The message appears when the first answer arrives |
+| 2. A device that looked on took the message | Looking on takes nothing, on devices and in tabs |
+| 3. Dates out of order missed their streak | Reached for all five lengths, in either order |
+| 4. A failed achievement removed the study day | The save records the day only. Achievements are worked out later |
+| 5. An old summary stayed on screen | It is dropped, and another one is requested after every study save |
+| 6. "Today" meant different things after travelling west | All places use today's own date |
+| 7. Work on deleted or archived material counted | It doesn't |
+| 8. Streaks of the last account stayed in memory | Removed at once. A late answer changes nothing |
+
+The two corrections of operation are unchanged: `backup status` judges only the newest backup by its own content, and the undo script gives up after a limited wait.
+
+## Waiting
+
+Measured in three runs on the local database, with real connections that were held open on purpose. These are observations on one computer, not guarantees.
+
+| While a save runs | The save took | Result |
+| --- | --- | --- |
+| Another save on the same date is still open, then stored or undone | 11 to 17 ms | The day is kept either way |
+| Another device is recording achievements | 11 to 13 ms | The day is kept |
+| The whole table of study days is locked | 1,010 to 1,020 ms | The save is stored without its day. The next save on that date adds it |
+
+Ten connections at once stored 200 ratings, 8 papers and 8 tasks of one student. They made one study day, and every achievement was stored once. In two of the three runs one of the nine achievements stayed without a message. That happens when a save on one device starts before a save on another and ends after it, and the achievement needs both. The other device has already looked by then.
+
+For a student with five years of daily study and 1,500 outcomes, a summary took 12 to 23 ms. A save took 1 to 2 ms longer than without the triggers.
 
 ## Undo and recovery
 
-The rehearsal used a made-up student with a streak of seven days. A busy table stopped the undo after 2.0 seconds and nothing had changed. The undo then removed all 7 triggers and 11 functions. Days and achievements stayed the same to the letter, ratings were still saved, and a second undo changed nothing. A copy of the migration brought back exactly the same functions, rules, columns and triggers. The streak of seven days was there again, the next day made it eight, and no old achievement was announced. On a database without the feature, the migration and its copy ran one after the other with the same result.
+The rehearsal used a made-up student with a streak of seven days. A busy table stopped the undo after 2.0 seconds and nothing had changed. The undo then removed all 4 triggers and 5 functions. Days and achievements stayed the same to the letter, ratings were still saved, and a second undo changed nothing. A copy of the migration brought back exactly the same functions, rules, columns and triggers. The streak of seven days was there again, the next day made it eight, and every achievement had kept its time. On a database without the feature, the migration and its copy ran one after the other with the same result.
 
 ## Faults put in on purpose
 
-28 faults were put into the migration, at least one for each finding that concerns the database, for example starting the list after the save or counting only back from today. The tests caught all of them. Twenty more were put into the app. The unit tests caught 18. The other two let an old summary arrive after a save, which only the browser tests noticed. Two unit tests were made stricter and catch them now.
-
-## Problems found and fixed
-
-- **A test that was too easy.** The first test for changing the account reloaded the page in between. Now it stays in the same page.
-- **Time zones 25 hours apart** can differ by two dates for an hour a day. The travel test uses zones exactly 24 hours apart.
-- **The race test overlapped only by chance** on a busy computer. Now each session waits until the other really holds or awaits the lock.
-
-From the first version: an unknown list of achievements was treated as missing, the header wrapped with wide letters, and tick marks were visible to screen readers.
+36 faults were put into the migration and 38 into the app, at least one for each finding that concerns them. The tests catch all of them. One got through at first. With it, a chapter would have been announced late, when its last open outcome was deleted after another save. It has a test now.
 
 ## Changed tests
 
-Four existing tests expected behaviour that the review found wrong, and were changed. A rating made before the first look at the achievements must now be celebrated, not silenced. A second tab silences a message only if it has shown it. A later date alone no longer means that today is done. The summary is requested after every study save, not only the first of a day.
+- **Tests for "no message" were too easy.** They kept trying until a message had disappeared, so they could pass although one had been shown. Now they look once, after a moment. With this stricter check they still pass.
+- **The database test for streaks was rewritten,** because most of the functions it tested are gone. Checks for the starting point, for handing out messages and for device IDs went with them. The rules for study days, dates and achievements are still tested, and the isolation test is stricter than before.
+- **A second row for one date is allowed now.** The tests require that the date counts once.
+- **After travelling west** the squares and counts must end today. The earlier test wanted the later date among them.
+- **A server without the functions is asked once after each study save.** Earlier the app stopped asking.
 
 ## Not checked
 
 - **Real phones and tablets, Safari and Firefox.** Sizes, touch and time zones were simulated in Edge.
 - **A real screen reader.**
-- **The hosted database.** It gets the migration only after the owner's approval.
+- **The hosted database.** It gets the migration only after the owner's approval. Its gateway allows the new header, which was asked without an account.
 - **A streak over several real days.** Earlier days were put into the test database.

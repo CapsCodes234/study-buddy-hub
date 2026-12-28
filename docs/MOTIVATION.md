@@ -18,31 +18,29 @@ A completed chapter with a planned deadline gets a message for finishing early, 
 
 ## When a message appears
 
-1. The student rates an outcome Confident, or saves a new marked paper, in this tab.
-2. The server accepts the save.
-3. The records are read again and contain it.
-4. The achievement is new for the account.
+1. The student rates an outcome, saves a new marked paper or finishes a planner task in this tab.
+2. The server accepts the save and gives it a time.
+3. The app asks which achievements the account has. Each comes with the time of the save that earned it.
+4. If that is a save this tab has made since the student signed in or opened the page, the message appears.
 
-A streak can also be completed by a finished task. It is announced in the tab whose save completed it, on the day it is reached.
+Everything earned by one save shares one message, and of several counts only the highest is named. Everything else joins the list without a message: work from another device, imports, restored subjects, outcomes that were deleted or moved, and all that was achieved earlier.
 
-Everything earned by one save shares one message, and of several counts only the highest is named. All other changes are noted without a message: work from another device, imports, restored subjects, and outcomes that were deleted or moved.
+If the list arrives late, a streak that has ended since is not announced. A deadline is compared with the day on which the chapter was finished.
 
 An achievement stays on the list when it is lost. Rating an outcome down and up again, or adding an outcome to a finished chapter and finishing it again, doesn't repeat it.
 
 ## The account's list
 
-The database keeps the list for the account. When the records show something that isn't on it, the app calls `take_milestones`. This function works out the achievements from the saved records and adds the new ones. Then it hands the app those that this tab has earned, if no other device has shown them yet.
+The database works the achievements out from the saved records and keeps the list for the account. `study_summary` adds what is new and returns the whole list, with the streaks. Reading uses nothing up: every device gets the same answer, however often it asks, and knows from the times which achievements are its own.
 
-Recording and showing are separate. A device or tab that only looks on can record an achievement, but its message stays reserved for the one whose save earned it.
+If an answer is lost, the next one brings the message. The app asks again after the next study save, when the student comes back to it, and once a minute while the last answer failed and the page is visible. Saving never waits for any of this.
 
-The list starts just before the first rating or paper is stored, or when the app first looks. What the records show at that moment is history, so an existing student gets no flood of messages. What the save itself earns is news. Nothing in the app waits for the list: an achievement earned while it still loads is shown when it arrives. If the connection fails, the app tries again up to three times.
+The browser also keeps a list, under `study-buddy-hub:achievements:<account ID>`. It dates from v1.2.5 and holds counts, record IDs and times, no names or other study content. It is never sent to the server. Today it does two things:
 
-The browser also keeps a list, under `study-buddy-hub:achievements:<account ID>`. It dates from v1.2.5 and holds counts and record IDs, no names or other study content. Today it does two things:
+- It remembers what v1.2.5 already celebrated in this browser.
+- It takes the place of the account's list if the database doesn't have the function yet. The app then works out the achievements itself, by the same rules and without streaks, and each browser has its own list.
 
-- It silences what this browser already knew when the page was opened. It is never sent to the server and can't create an achievement.
-- It decides alone if the database doesn't have the functions yet, as in v1.2.5. Then each browser has its own list.
-
-**Limits.** If the page is closed or reloaded before the message appears, the message is left out. The achievement itself stays. A missing message was preferred to a repeated one.
+**Limits.** If the page is closed or reloaded before the message appears, the message is left out. The same happens if the answer to the save itself is lost, because the app then has to treat it as failed. The achievement itself stays in both cases. A missing message was preferred to a repeated one.
 
 ## Study streaks
 
@@ -59,16 +57,16 @@ Any number of these on one date makes one study day. Reopening a task and finish
 
 ### How the streak is counted
 
-- The app shows "today is done" only if today's own date is recorded.
+- The app shows "today is done" only if today's own date is recorded. The last 7 and 30 days end today.
 - A streak is a row of dates without a gap. It stays alive through the day after the last study day and ends when that day ends.
 - Best streak and total study days stay when a streak ends.
-- The date is the student's own, worked out from the server's clock and the time zone that the device last reported. A wrong clock on the device has no effect. Past days never move.
+- The date is the student's own, worked out from the server's clock and the time zone that the device sends along with each save. A wrong clock on the device has no effect. Past days never move.
 - Counting starts with this feature. Earlier work isn't included, because its dates can't be known reliably.
 
-After travel west the same date can come twice and counts once. Travel east can skip a date and end a streak. Until a student has opened v1.2.6 once, days are counted in UTC.
+After travel west the same date can come twice and counts once. A date later than today can already be recorded then. It counts for the streak, and the app mentions it in words. Travel east can skip a date and end a streak. A device that still runs an older version sends no time zone, so its days are counted in UTC.
 
 ### Where it appears
 
 The header shows the current streak. Its button opens the details: best streak, all study days, today, and the last 30 days. The Study momentum card on the dashboard shows the last 7 days. Both use the same summary. They count days and draw no conclusions about results.
 
-If the summary can't be loaded, both stay away and everything else works. The app asks again after the next study save and when the student comes back to it.
+If the summary can't be loaded, both stay away and everything else works, until one of the [next answers](#the-accounts-list) arrives.
