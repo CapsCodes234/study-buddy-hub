@@ -264,6 +264,8 @@ export class Backend {
         end_at: p.p_end, is_all_day: p.p_all_day, priority: p.p_priority, reminder_enabled: p.p_reminder, reminder_minutes: p.p_minutes,
         user_subject_id: p.p_subject, custom_syllabus_node_id: p.p_outcome });
       case 'soft_delete_calendar_event': return change('calendar_events', p.p_event_id, remove);
+      case 'update_paper_attempt_if_version': return change('paper_attempts', p.p_attempt_id, { attempt_date: p.p_attempt_date,
+        score: p.p_score, max_marks: p.p_max_marks, duration_minutes: p.p_duration_minutes, notes: p.p_notes });
       case 'soft_delete_paper_attempt': return change('paper_attempts', p.p_attempt_id, remove);
       case 'create_user_subject': {
         const course = catalogueRows.find(item => item.id === p.p_catalogue_subject_id);

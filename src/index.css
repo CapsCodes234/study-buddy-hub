@@ -317,3 +317,8 @@ html.reduce-motion {
     text-wrap: balance;
   }
 }
+
+/* A toast waits above the update notice, so that "Update now" stays in reach. */
+body:has(> aside[aria-label='Application update']) [data-sonner-toaster][data-y-position='bottom'] {
+  bottom: 11rem;
+}

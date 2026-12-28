@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { claimPaper } from '@/features/achievements/claims';
 import { useSave } from '@/features/study/useStudy';
 import { dateKey, StudyError, type Attempt, type CalendarEvent, type Component, type SubjectWorkspace } from '@/features/study/model';
 import { attemptInput, readPlan, removeAttempt, removeComponent, saveComponent, savePaper, sessions, type PaperInput } from '@/features/study/papers';
@@ -44,7 +45,9 @@ export function PaperDialog({ user, data, subject, onClose, attempt, plan, repea
       if (plan && data.attempts.some(row => row.client_operation_id === plan.id)) {
         throw new StudyError('This paper has already been marked. Remove the remaining plan to finish.');
       }
-      await savePaper(user, subject.userSubjectId, input, operation, attempt, plan);
+      const send = (): Promise<unknown> => savePaper(user, subject.userSubjectId, input, operation, attempt, plan);
+      // Correcting a marked attempt isn't another paper.
+      await (attempt || input.score === null ? send() : claimPaper(user, plan?.id ?? operation, send));
       if (plan && input.score !== null) {
         try { await removeEvent(plan); }
         catch { throw new StudyError('Your marks were saved. The plan changed or could not be removed. Close and refresh, then review the plan.'); }

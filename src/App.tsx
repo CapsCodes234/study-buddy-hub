@@ -25,6 +25,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import AuthPage from "@/pages/Auth";
 import NotFound from "@/pages/NotFound";
+import { useCelebrationsOf } from "@/features/achievements/useCelebrations";
 import { useAuth } from "@/features/auth/useAuth";
 import PasswordReset from "@/pages/PasswordReset";
 
@@ -55,6 +56,7 @@ function ProtectedSubjectRoutes() {
 
 export function AppRoutes() {
   const { user, recovering } = useAuth();
+  useCelebrationsOf(user?.id);
   const location = useLocation();
   if (recovering && location.pathname !== "/reset-password") {
     return <Navigate to="/reset-password" replace />;
