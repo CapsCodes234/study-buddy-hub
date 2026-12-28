@@ -15,6 +15,7 @@ Every pull request runs these in [GitHub Actions](../.github/workflows/ci.yml). 
 | Reminder function | `deno test supabase/functions/study-reminders` |
 | Database rules, on a new local database | `npx supabase test db --local` |
 | Reminders with several workers at once, on the same database | `node supabase/tests/reminder-race.mjs supabase_db_study-buddy-hub` |
+| Study streaks with several devices at once, on the same database | `node supabase/tests/streak-race.mjs supabase_db_study-buddy-hub` |
 
 These don't run in CI. Run them before a release and record the result.
 
@@ -47,6 +48,8 @@ Prefer a small fix forward if students can still work and their records are safe
 3. **Roll back** and check sign-in, one subject and saving a change.
 4. **Remember what stays.** Vercel stops publishing `main` automatically until you promote a deployment again. Installed apps offer the older version as an update, and open tabs keep the newer one until the student accepts.
 5. **After the fix is live,** resume reminders and send yourself a test.
+
+A rollback from v1.2.6 to v1.2.5 needs no database step. Study days are still counted then, but not shown. [The migration page](releases/v1.2.6/MIGRATION.md#undoing-it) explains how to switch off the counting itself.
 
 A rollback from v1.2.5 to v1.2.4, v1.2.3, v1.2.2, v1.2.1 or v1.2.0 needs no database step and no reminder pause. All of them also work with [grouped reminders](REMINDERS.md) in the database.
 

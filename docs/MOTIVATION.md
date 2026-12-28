@@ -1,6 +1,6 @@
-# Achievements
+# Achievements and study streaks
 
-Study Buddy Hub celebrates real progress with a short message. This page defines what counts and when a message appears. The code is in [src/features/achievements](../src/features/achievements).
+Study Buddy Hub celebrates real progress with a short message and counts the days on which a student studies. This page defines what counts. The code is in [src/features/achievements](../src/features/achievements) and [src/features/streaks](../src/features/streaks). The database side is explained in [the design of the migration](releases/v1.2.6/MIGRATION.md).
 
 ## What counts
 
@@ -9,6 +9,7 @@ Study Buddy Hub celebrates real progress with a short message. This page defines
 | Confident outcomes: 1, 10, 25, 50, 100 | Learning outcomes rated Confident in the student's active subjects. Each outcome counts once, however often it is rated |
 | Marked papers: 1, 5, 10, 25 | Past-paper attempts with a mark. A zero counts. Plans, unmarked papers and exams don't |
 | Chapter completed | Every outcome listed in the chapter is rated Confident. A chapter that holds AS and A2 outcomes needs both. A stage filter on the screen changes nothing |
+| Study streak: 7, 14, 30, 60, 100 days | Study days in a row, see [below](#study-streaks). Once for each account, also if the streak ends and is reached again |
 | Subject mastered | Every outcome in the subject is rated Confident. A subject without outcomes never counts |
 
 "Mastered" describes the student's own ratings. It isn't an exam result.
@@ -20,16 +21,51 @@ A completed chapter with a planned deadline gets a message for finishing early, 
 1. The student rates an outcome Confident, or saves a new marked paper, in this tab.
 2. The server accepts the save.
 3. The records are read again and contain it.
-4. The achievement isn't on this browser's list yet.
+4. The achievement is new for the account.
+
+A streak needs no rating or paper of this tab: a finished task can complete it too. It is announced on the day it is reached.
 
 Everything earned by one save shares one message, and of several counts only the highest is named. All other changes are noted without a message: work from another device, imports, restored subjects, and outcomes that were deleted or moved.
 
 An achievement stays on the list when it is lost. Rating an outcome down and up again, or adding an outcome to a finished chapter and finishing it again, doesn't repeat it.
 
-## The list in the browser
+## The account's list
 
-The list is stored in the browser under `study-buddy-hub:achievements:<account ID>`. It holds counts and record IDs, no names or other study content. Each account has its own. Tabs take turns to update it, where the browser supports that.
+The database keeps the list for the account. When the records show something that isn't on it, the app calls `take_milestones`. This function works out the achievements from the saved records, adds the new ones, and returns them to the device that asked first. Other devices get nothing, so an achievement is announced on one device only.
 
-When there is no list, whatever the student has already achieved is noted silently. That happens after an update from an older version, on a new device and after clearing the site's data. It waits until all records have loaded, so a failed load isn't taken for an empty history.
+The first call for an account records everything reached so far and returns nothing. An existing student therefore gets no flood of messages.
 
-**Limits.** The list belongs to one browser profile. An achievement that was reached, lost and reached again can be celebrated a second time on another device or after the site's data was cleared. If the records can't be read back after a save, the message is left out rather than risked twice.
+The browser also keeps a list, under `study-buddy-hub:achievements:<account ID>`. It dates from v1.2.5 and holds counts and record IDs, no names or other study content. Today it does two things:
+
+- It silences what this browser has celebrated before. It is never sent to the server and can't create an achievement.
+- It decides alone if the database doesn't have the functions yet, as in v1.2.5.
+
+**Limits.** If the connection or the browser fails between recording and showing, the message is left out. The achievement itself stays. A missing message was preferred to a repeated one.
+
+## Study streaks
+
+### What makes a study day
+
+| Counts | Doesn't count |
+| --- | --- |
+| Rating an outcome for the first time, or changing the rating | Saving the same rating again, or removing it |
+| Recording a marked paper, also from a plan | Planning a paper, correcting or deleting one |
+| Finishing a study session, task or assignment in the planner | Adding, editing or reopening one |
+| | Signing in, opening pages, reminders, imports, saves that failed or were repeated |
+
+Any number of these on one date makes one study day. Reopening a task and finishing it again on another day counts for that day too. Streaks are personal encouragement, so nothing guards against someone who only wants a higher number.
+
+### How the streak is counted
+
+- A streak is a row of dates without a gap. It stays alive through the day after the last study day and ends when that day ends.
+- Best streak and total study days stay when a streak ends.
+- The date is the student's own, worked out from the server's clock and the time zone that the device last reported. A wrong clock on the device has no effect. Past days never move.
+- Counting starts with this feature. Earlier work isn't included, because its dates can't be known reliably.
+
+After travel west the same date can come twice and counts once. Travel east can skip a date and end a streak. Until a student has opened v1.2.6 once, days are counted in UTC.
+
+### Where it appears
+
+The header shows the current streak. Its button opens the details: best streak, all study days, today, and the last 30 days. The Study momentum card on the dashboard shows the last 7 days. Both use the same summary. They count days and draw no conclusions about results.
+
+If the summary can't be loaded, both stay away and everything else works. The app asks again after the next study save and when the student comes back to it.
