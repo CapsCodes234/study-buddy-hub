@@ -47,7 +47,7 @@ describe('single worker privacy and click simulation',()=>{
   it('uses generic copy and only opens the protected planner',async()=>{
     const f=fixture();
     await f.push('one');
-    expect(f.show.mock.calls[0][1].body).toBe('You have a study reminder. Open your planner.');
+    expect(f.show.mock.calls[0][1].body).toBe('Study reminder: open your planner to see what’s due.');
     expect(JSON.stringify(f.show.mock.calls)).not.toMatch(/Private|Sensitive|student/);
     await f.click('one');
     expect(f.openWindow).toHaveBeenCalledWith(origin+'/exams');

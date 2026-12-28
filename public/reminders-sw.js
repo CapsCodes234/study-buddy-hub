@@ -27,7 +27,7 @@
       const test = message.test === true;
       const icon = await savedIcon().catch(() => undefined);
       await self.registration.showNotification('Study Buddy Hub', {
-        body: test ? 'Test reminder received on this device.' : 'You have a study reminder. Open your planner.',
+        body: test ? 'Test reminder received on this device.' : 'Study reminder: open your planner to see what’s due.',
         icon,
         badge: icon,
         tag: test ? 'study-buddy-test' : 'study-buddy-reminder',

@@ -112,3 +112,6 @@ jobs:
         run: |
           npx supabase db lint --local --schema public,private --level warning --fail-on error
           npx supabase test db --local
+
+      - name: Test reminders with several workers at once
+        run: node supabase/tests/reminder-race.mjs supabase_db_study-buddy-hub

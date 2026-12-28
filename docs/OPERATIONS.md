@@ -14,6 +14,7 @@ Every pull request runs these in [GitHub Actions](../.github/workflows/ci.yml). 
 | Browser: sign-in, passwords, menu, chapters, unsaved work, accessibility and six screen widths | `npm run test:smoke` |
 | Reminder function | `deno test supabase/functions/study-reminders` |
 | Database rules, on a new local database | `npx supabase test db --local` |
+| Reminders with several workers at once, on the same database | `node supabase/tests/reminder-race.mjs supabase_db_study-buddy-hub` |
 
 These don't run in CI. Run them before a release and record the result.
 
@@ -47,7 +48,7 @@ Prefer a small fix forward if students can still work and their records are safe
 4. **Remember what stays.** Vercel stops publishing `main` automatically until you promote a deployment again. Installed apps offer the older version as an update, and open tabs keep the newer one until the student accepts.
 5. **After the fix is live,** resume reminders and send yourself a test.
 
-A rollback between v1.2.2, v1.2.1 and v1.2.0 needs no database step and no reminder pause.
+A rollback from v1.2.3 to v1.2.2, v1.2.1 or v1.2.0 needs no database step and no reminder pause. All three also work with [grouped reminders](REMINDERS.md) in the database.
 
 ### Pause reminders
 
@@ -67,7 +68,7 @@ Reminders that fall due during a pause expire after ten minutes. They aren't sen
 
 ## Reminders
 
-For a missing reminder, follow the [checks in order](releases/v1.2/V1_2_OPERATIONS.md#when-a-student-reports-a-missing-reminder). For what happens when several are due together, see [the measurements](releases/v1.2.1/REMINDERS_DUE_TOGETHER.md).
+For a missing reminder, follow the [checks in order](releases/v1.2/V1_2_OPERATIONS.md#when-a-student-reports-a-missing-reminder). For what happens when several are due together, and for putting that live or taking it back, see [Reminders](REMINDERS.md).
 
 ## Protecting the main branch
 
