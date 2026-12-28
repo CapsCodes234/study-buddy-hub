@@ -30,6 +30,8 @@ const owner = uid('001');
 const stamp = '2026-01-05T08:00:00.000Z';
 const base = { user_id: owner, created_at: stamp, updated_at: stamp, deleted_at: null, version: 1, client_operation_id: null };
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+/** Where this computer is, and the page too unless a test moves it. */
+const home = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 const user = {
   id: owner, aud: 'authenticated', role: 'authenticated', email: credentials.email,
@@ -151,15 +153,16 @@ export class Backend {
   holds: (request: Request) => Promise<void> | undefined = () => undefined;
   /** Return true to answer a request with a server error. */
   fails: (request: Request) => boolean = () => false;
-  /** Study days and achievements, kept like the functions of the migration do. */
-  days: Set<string> | null;
-  milestones = new Map<string, 'waiting' | 'taken'>();
-  private takers = new Map<string, string>();
-  private zone = 'UTC';
+  /** Return true to do what a request asks, but lose the answer on its way back. */
+  loses: (request: Request) => boolean = () => false;
+  /** Study days and achievements, each with the time of the save that brought it. Kept like the migration does. */
+  days: Map<string, string> | null;
+  milestones = new Map<string, string>();
+  private clock = 0;
   private created = 0;
 
   constructor({ tables = {}, onboarded = true, studied = [] }: BackendOptions = {}) {
-    this.days = studied && new Set(studied.map(ago => this.date(ago)));
+    this.days = studied && new Map(studied.map(ago => [this.date(home, ago), new Date(Date.now() - ago * 86_400_000).toISOString()]));
     this.tables = {
       user_subjects: [], custom_syllabus_nodes: [], user_syllabus_progress: [], syllabus_notes: [], chapter_deadlines: [],
       calendar_events: [], paper_attempts: [], custom_components: [], weekly_reflections: [], custom_subjects: [], syllabuses: [], syllabus_versions: [],
@@ -194,27 +197,32 @@ export class Backend {
     this.calls.push({ method, path: url.pathname, body });
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-expose-headers': '*' };
     const held = this.holds(request);
+    const lost = this.loses(request);
+    const zone = request.headers()['x-time-zone'];
     const reply = async (status: number, data?: unknown) => {
       await this.gate;
       await held;
+      if (lost) return route.abort('connectionreset');
       // A page may close while its last requests are being answered.
       await route.fulfill({ status, headers, contentType: 'application/json', body: data === undefined ? '' : JSON.stringify(data) }).catch(() => undefined);
     };
     if (this.fails(request)) return reply(503, { message: 'Fixture failure' });
     if (url.pathname.startsWith('/auth/v1/')) return this.auth(url, method, body, reply);
     if (url.pathname.startsWith('/functions/v1/')) return reply(200, { publicKey: 'fixture', devices: [] });
-    if (!this.days && /\/(study_summary|take_milestones)$/.test(url.pathname)) return reply(404, { code: 'PGRST202', message: 'Could not find the function' });
+    if (!this.days && url.pathname.endsWith('/study_summary')) return reply(404, { code: 'PGRST202', message: 'Could not find the function' });
     if (url.pathname.startsWith('/rest/v1/rpc/')) {
-      const result = this.rpc(url.pathname.slice('/rest/v1/rpc/'.length), body);
+      const result = this.rpc(url.pathname.slice('/rest/v1/rpc/'.length), body, this.now(), zone);
       return result === undefined ? reply(501, { message: 'Not part of this fixture: ' + url.pathname }) : reply(200, result);
     }
+    const single = request.headers().accept?.includes('vnd.pgrst.object');
     const table = this.tables[url.pathname.slice('/rest/v1/'.length)];
     if (!table) return reply(404, { message: 'Unknown fixture table ' + url.pathname });
     if (method === 'POST') {
-      if (url.pathname.endsWith('/paper_attempts')) this.begin();
-      for (const row of [body].flat()) table.push({ ...base, id: this.id(), ...this.defaults(url.pathname), ...row });
-      if (url.pathname.endsWith('/paper_attempts')) this.study();
-      return reply(201);
+      const at = this.now();
+      const added = [body].flat().map(row => ({ ...base, id: this.id(), created_at: at, ...this.defaults(url.pathname), ...row }));
+      table.push(...added);
+      if (url.pathname.endsWith('/paper_attempts')) this.study(at, zone);
+      return reply(201, single ? added[0] : undefined);
     }
     let rows = table.filter(row => [...url.searchParams].every(([name, value]) => matches(row, name, value)));
     if (method === 'PATCH') {
@@ -223,7 +231,7 @@ export class Backend {
       const from = Number(url.searchParams.get('offset') ?? 0);
       rows = rows.slice(from, from + Number(url.searchParams.get('limit') ?? rows.length));
     }
-    if (request.headers().accept?.includes('vnd.pgrst.object')) return rows.length === 1 ? reply(200, rows[0]) : reply(406, { code: 'PGRST116' });
+    if (single) return rows.length === 1 ? reply(200, rows[0]) : reply(406, { code: 'PGRST116' });
     return reply(200, rows);
   }
 
@@ -247,81 +255,74 @@ export class Backend {
     return {};
   }
 
-  /** The date in the zone the page reported last. */
-  private date(ago = 0) {
-    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: this.zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(Date.now());
+  /** The time of one save. No two are the same, as on the server. */
+  private now() {
+    this.clock = Math.max(this.clock + 1, Date.now() * 1000);
+    return new Date(Math.floor(this.clock / 1000)).toISOString().slice(0, -1) + String(this.clock % 1000).padStart(3, '0') + '+00:00';
+  }
+
+  /** The date in the zone that came with a request. */
+  private date(zone = 'UTC', ago = 0) {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(Date.now());
     return new Date(Date.parse(parts) - ago * 86_400_000).toISOString().slice(0, 10);
   }
 
-  /** Lengths of the runs of study days, each at its last date. */
-  private runs() {
-    const all = [...this.days].sort();
-    const lengths: number[] = [];
-    all.forEach((date, i) => { lengths.push(i && Date.parse(date) - Date.parse(all[i - 1]) === 86_400_000 ? lengths[i - 1] + 1 : 1); });
-    return all.map((last, i) => ({ last, length: lengths[i] })).filter((_, i) => lengths[i + 1] !== lengths[i] + 1);
-  }
-
-  private record(codes: string[], state: 'waiting' | 'taken' = 'waiting') {
-    for (const code of codes) if (!this.milestones.has(code)) this.milestones.set(code, state);
-  }
-
-  private recordStreaks() {
-    const best = Math.max(0, ...this.runs().map(run => run.length));
-    this.record([7, 14, 30, 60, 100].filter(goal => best >= goal).map(goal => 'streak:' + goal));
-  }
-
-  /** Before a rating or paper is stored, and at the first look: what the records show already is history. */
-  private begin() {
-    if (!this.days || this.milestones.has('start')) return;
-    this.record(['start', ...this.reached()], 'taken');
-  }
-
   /** A save that counts as study. */
-  private study() {
-    if (!this.days || this.days.has(this.date())) return;
-    this.days.add(this.date());
-    this.recordStreaks();
+  private study(at: string, zone?: string) {
+    const date = this.date(zone);
+    if (this.days && !this.days.has(date)) this.days.set(date, at);
   }
 
-  private summary(zone: string) {
-    this.zone = zone;
-    const all = [...this.days].sort();
-    const runs = this.runs();
-    return { today: this.date(), current: runs.find(run => run.last >= this.date(1))?.length ?? 0,
-      best: Math.max(0, ...runs.map(run => run.length)), total: all.length, days: all.filter(date => date > this.date(30)),
-      started: this.milestones.has('start'), waiting: [...this.milestones].filter(([, state]) => state === 'waiting').map(([code]) => code),
-      milestones: [...this.milestones.keys()].filter(code => code !== 'start') };
-  }
-
-  /** What the records show now. */
-  private reached() {
-    const live = (table: string) => this.tables[table].filter(row => !row.deleted_at);
-    const outcomes = live('custom_syllabus_nodes').filter(row => row.node_type === 'learning_outcome').map(row => {
-      const parent = live('custom_syllabus_nodes').find(item => item.id === row.parent_id);
-      return { subject: 'subject:' + row.user_subject_id, chapter: 'chapter:' + (parent?.node_type === 'subtopic' ? parent.parent_id : parent?.id),
-        confident: live('user_syllabus_progress').some(item => item.custom_syllabus_node_id === row.id && item.confidence_status === 'green') };
-    });
-    const groups = new Set(outcomes.flatMap(row => [row.subject, row.chapter]));
-    return [
-      ...[1, 10, 25, 50, 100].filter(goal => outcomes.filter(row => row.confident).length >= goal).map(goal => 'outcomes:' + goal),
-      ...[1, 5, 10, 25].filter(goal => live('paper_attempts').length >= goal).map(goal => 'papers:' + goal),
-      ...[...groups].filter(code => outcomes.every(row => row.confident || (row.subject !== code && row.chapter !== code))),
-    ];
-  }
-
-  private take(show: string[], device: string) {
-    this.begin();
-    this.record(this.reached());
-    this.recordStreaks();
-    const fresh = show.filter(code => this.milestones.get(code) === 'waiting' || (this.milestones.has(code) && this.takers.get(code) === device));
-    for (const code of fresh) {
-      this.milestones.set(code, 'taken');
-      this.takers.set(code, device);
+  /** Study days in a row, oldest first. */
+  private runs() {
+    const runs: string[][] = [];
+    for (const date of [...this.days.keys()].sort()) {
+      const last = runs.at(-1);
+      if (last && Date.parse(date) - Date.parse(last.at(-1)) === 86_400_000) last.push(date);
+      else runs.push([date]);
     }
-    return { fresh };
+    return runs;
   }
 
-  private rpc(name: string, p: Row): unknown {
+  /** What the records show now, each with the time of the save that earned it. */
+  private reached() {
+    const found: [string, string][] = [];
+    const count = (kind: string, goals: number[], times: string[]) => {
+      for (const goal of goals) if (times.length >= goal) found.push([kind + ':' + goal, times[goal - 1]]);
+    };
+    const live = (table: string) => this.tables[table].filter(row => !row.deleted_at);
+    const nodes = live('custom_syllabus_nodes');
+    const outcomes = nodes.filter(row => row.node_type === 'learning_outcome').map(row => {
+      const parent = nodes.find(item => item.id === row.parent_id);
+      const rated = live('user_syllabus_progress').find(item => item.custom_syllabus_node_id === row.id && item.confidence_status === 'green');
+      return { groups: ['subject:' + row.user_subject_id, 'chapter:' + (parent?.node_type === 'subtopic' ? parent.parent_id : parent?.id)],
+        at: String(rated?.last_reviewed_at ?? '') };
+    }).sort((a, b) => a.at < b.at ? -1 : 1);
+    count('outcomes', [1, 10, 25, 50, 100], outcomes.flatMap(row => row.at || []));
+    count('papers', [1, 5, 10, 25], live('paper_attempts').map(row => row.created_at).sort());
+    for (const code of new Set(outcomes.flatMap(row => row.groups))) {
+      const all = outcomes.filter(row => row.groups.includes(code));
+      if (all[0].at) found.push([code, all.at(-1).at]);
+    }
+    for (const goal of [7, 14, 30, 60, 100]) {
+      const [first] = this.runs().filter(run => run.length >= goal).map(run => run.slice(0, goal).map(date => this.days.get(date)).sort().at(-1)).sort();
+      if (first) found.push(['streak:' + goal, first]);
+    }
+    return found;
+  }
+
+  private summary(zone?: string) {
+    // An achievement is recorded once and keeps its time.
+    for (const [code, at] of this.reached()) if (!this.milestones.has(code)) this.milestones.set(code, at);
+    const runs = this.runs();
+    const dates = runs.flat();
+    return { today: this.date(zone), current: runs.find(run => run.at(-1) >= this.date(zone, 1))?.length ?? 0,
+      best: Math.max(0, ...runs.map(run => run.length)), total: dates.length, days: dates.filter(date => date > this.date(zone, 30)),
+      milestones: Object.fromEntries(this.milestones) };
+  }
+
+  /** All that one call stores carries the same time. */
+  private rpc(name: string, p: Row, at: string, zone?: string): unknown {
     const row = (table: string, id: string) => this.tables[table].find(item => item.id === id);
     const change = (table: string, id: string, values: Row) => {
       const found = row(table, id);
@@ -332,20 +333,17 @@ export class Backend {
     const upsert = (table: string, values: Row) => {
       const found = this.tables[table].find(item => item.custom_syllabus_node_id === target.custom_syllabus_node_id && !item.deleted_at);
       if (found) return change(table, found.id, values);
-      const created = { ...base, id: this.id(), syllabus_node_id: null, ...target, ...values };
+      const created = { ...base, id: this.id(), created_at: at, syllabus_node_id: null, ...target, ...values };
       this.tables[table].push(created);
       return created;
     };
     const remove = { deleted_at: new Date().toISOString() };
     switch (name) {
-      case 'study_summary': return this.summary(p.p_zone);
-      case 'take_milestones': return this.take(p.p_show, p.p_device);
+      case 'study_summary': return this.summary(zone);
       case 'set_syllabus_progress': {
         const before = this.tables.user_syllabus_progress.find(item => item.custom_syllabus_node_id === target.custom_syllabus_node_id && !item.deleted_at);
-        const counts = p.p_confidence_status && p.p_confidence_status !== before?.confidence_status;
-        if (counts) this.begin();
-        if (counts) this.study();
-        return upsert('user_syllabus_progress', { confidence_status: p.p_confidence_status });
+        if (p.p_confidence_status && p.p_confidence_status !== before?.confidence_status) this.study(at, zone);
+        return upsert('user_syllabus_progress', { confidence_status: p.p_confidence_status, last_reviewed_at: at });
       }
       case 'set_syllabus_note': return upsert('syllabus_notes', { content: p.p_content });
       case 'soft_delete_syllabus_note': return change('syllabus_notes', p.p_note_id, remove);
@@ -356,8 +354,8 @@ export class Backend {
         return change('chapter_deadlines', p.p_deadline_id, { due_at: p.p_due_at, status: p.p_status, reminder_enabled: p.p_reminder_enabled });
       case 'soft_delete_chapter_deadline': return change('chapter_deadlines', p.p_deadline_id, remove);
       case 'set_planner_completion':
-        if (p.p_done && !row('calendar_events', p.p_id)?.completed_at) this.study();
-        return change('calendar_events', p.p_id, { completed_at: p.p_done ? new Date().toISOString() : null });
+        if (p.p_done && !row('calendar_events', p.p_id)?.completed_at) this.study(at, zone);
+        return change('calendar_events', p.p_id, { completed_at: p.p_done ? at : null });
       case 'save_planner_event': return change('calendar_events', p.p_id, { title: p.p_title, description: p.p_notes, start_at: p.p_start,
         end_at: p.p_end, is_all_day: p.p_all_day, priority: p.p_priority, reminder_enabled: p.p_reminder, reminder_minutes: p.p_minutes,
         user_subject_id: p.p_subject, custom_syllabus_node_id: p.p_outcome });

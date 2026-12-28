@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { describeStreak, lastDays, streakGoals, studiedToday, type Streaks } from './streaks';
 
 const streaks = (values: Partial<Streaks> = {}): Streaks =>
-  ({ today: '2027-03-01', current: 0, best: 0, total: 0, days: [], started: true, waiting: [], milestones: [], saves: 0, ...values });
+  ({ today: '2027-03-01', current: 0, best: 0, total: 0, days: [], milestones: {}, ...values });
 
 describe('the last days', () => {
   it.each([
@@ -20,10 +20,12 @@ describe('the last days', () => {
     expect(month[0]).toEqual({ date: '2027-01-31', studied: true });
     expect(month.filter(day => day.studied)).toHaveLength(3);
   });
-  it('show the whole streak when a later date is already recorded after travelling west', () => {
-    const days = ['2027-02-27', '2027-02-28', '2027-03-01', '2027-03-02'];
-    expect(lastDays(streaks({ days }), 4)).toEqual(days.map(date => ({ date, studied: true })));
-    expect(lastDays(streaks({ days: ['2027-02-28', '2027-03-02'] }), 3).map(day => day.studied)).toEqual([true, false, true]);
+  it.each([[7, '2027-02-23', '2027-02-22'], [30, '2027-01-31', '2027-01-30']])('are exactly %i, up to today, also when a later date is recorded after travelling west', (length, first, earlier) => {
+    const window = lastDays(streaks({ days: [earlier, first, '2027-03-01', '2027-03-02'] }), length);
+    expect(window).toHaveLength(length);
+    expect(window[0]).toEqual({ date: first, studied: true });
+    expect(window[length - 1]).toEqual({ date: '2027-03-01', studied: true });
+    expect(window.filter(day => day.studied)).toHaveLength(2);
   });
 });
 
@@ -36,8 +38,8 @@ describe('the streak in words', () => {
     ['a habit', { current: 7, best: 7, total: 7, days: ['2027-03-01'] }, true, /^7-day/, /consistent study habit/],
     ['a streak at risk', { current: 7, best: 7, total: 7, days: ['2027-02-28'] }, false, /^7-day/, /A little study today/],
     ['a broken streak', { best: 7, total: 7, days: ['2027-02-20'] }, false, /new streak/, /Today can be yours/],
-    ['a date ahead after travelling west, today still open', { current: 1, best: 1, total: 1, days: ['2027-03-02'] }, false, /^1-day/, /A little study today/],
-    ['a date ahead after travelling west, today done', { current: 3, best: 3, total: 3, days: ['2027-02-28', '2027-03-01', '2027-03-02'] }, true, /^3-day/, /Today is done/],
+    ['a date ahead after travelling west, today still open', { current: 1, best: 1, total: 1, days: ['2027-03-02'] }, false, /^1-day/, /A little study today.*2027 already counts too/],
+    ['a date ahead after travelling west, today done', { current: 3, best: 3, total: 3, days: ['2027-02-28', '2027-03-01', '2027-03-02'] }, true, /^3-day/, /Today is done.*2027 already counts too/],
   ])('%s', (_, values, done, title, message) => {
     const state = streaks(values);
     expect(studiedToday(state)).toBe(done);
@@ -51,6 +53,6 @@ describe('the streak in words', () => {
     }
   });
   it('lists the lengths that were reached', () => {
-    expect(streakGoals(streaks({ milestones: ['outcomes:10', 'streak:100', 'streak:14', 'streak:7'] }))).toEqual([7, 14, 100]);
+    expect(streakGoals(streaks({ milestones: { 'outcomes:10': '', 'streak:100': '', 'streak:14': '', 'streak:7': '' } }))).toEqual([7, 14, 100]);
   });
 });

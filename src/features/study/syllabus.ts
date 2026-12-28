@@ -1,10 +1,12 @@
 import { supabase } from '@/integrations/supabase/client';
+import { noteSave } from '@/features/achievements/saves';
 import type { ConfidenceState } from '@/types';
 import type { SyllabusRow } from '@/lib/csvImport';
 import {
   confidenceValues, isDateKey, prepareTopics, stageOf, StudyError, withStage,
   type Deadline, type Node, type Topic,
 } from './model';
+import { inZone } from './useToday';
 
 export async function checked<T>(request: PromiseLike<{ data: T; error: unknown }>): Promise<T> {
   const { data, error } = await request;
@@ -38,11 +40,13 @@ export function removeOutcome(topic: Topic) {
 }
 
 export function rateTopic(topic: Topic, confidence: ConfidenceState) {
-  return checked(supabase.rpc('set_syllabus_progress', {
+  const saved = checked(inZone(supabase.rpc('set_syllabus_progress', {
     p_user_subject_id: topic.node.user_subject_id, p_custom_syllabus_node_id: topic.id,
     p_syllabus_node_id: null, p_confidence_status: confidenceValues[confidence],
     p_base_version: topic.progress?.version ?? 0, p_client_operation_id: crypto.randomUUID(),
-  }));
+  })));
+  // Taking a rating back isn't study.
+  return confidence === 'not_started' ? saved : noteSave(saved, row => row?.last_reviewed_at);
 }
 
 export function saveNote(topic: Topic, content: string) {

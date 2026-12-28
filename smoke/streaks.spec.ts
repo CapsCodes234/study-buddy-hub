@@ -1,24 +1,34 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page, Request } from '@playwright/test';
-import { returningStudent, subjectRow, syllabus, uid, type Backend } from './backend';
-import { expect, phone, test, visit } from './test';
+import { credentials, returningStudent, subjectRow, syllabus, uid, type Backend } from './backend';
+import { celebration, expect, messages, phone, test, visit } from './test';
 
 const counter = (page: Page) => page.getByRole('button', { name: /^Study streak/ });
 const momentum = (page: Page) => page.getByRole('region', { name: 'Study momentum' });
-const celebration = (page: Page) => page.locator('[data-sonner-toast].celebration');
 const rating = (page: Page, outcome: string) => page.getByLabel('Confidence for Outcome ' + outcome, { exact: false });
-const asked = (backend: Backend, name = 'study_summary') => backend.calls.filter(call => call.method === 'POST' && call.path.endsWith(name)).length;
+const saved = (page: Page) => expect(page.getByText('Saving…')).toHaveCount(0);
+const summary = (request: Request) => request.url().endsWith('study_summary');
+const asked = (backend: Backend) => backend.calls.filter(call => call.method === 'POST' && call.path.endsWith('study_summary')).length;
 const before = (days: number, from = 1) => Array.from({ length: days }, (_, i) => i + from);
 
-/** One subject whose only chapter lacks one confident outcome. */
-function almostDone() {
+/** Something that can be let go later. */
+const gate = () => { let open: () => void; return { closed: new Promise<void>(done => { open = done; }), open: () => open() }; };
+/** Coming back to the app after a while. */
+const comeBack = (page: Page) => page.evaluate(() => { const now = Date.now; Date.now = () => now() + 400_000; window.dispatchEvent(new Event('visibilitychange')); });
+
+/** One subject in which the first outcomes are open and all others confident. */
+function physics(open: number, chapters = [{ title: 'Kinematics', outcomes: 3 }]) {
   const subject = subjectRow('9702', 1);
-  const tables = syllabus(subject.id, [{ title: 'Kinematics', outcomes: 3 }]);
+  const tables = syllabus(subject.id, chapters);
   const template = tables.user_syllabus_progress[0];
   tables.user_syllabus_progress = tables.custom_syllabus_nodes.filter(row => row.node_type === 'learning_outcome').map((row, i) =>
-    ({ ...template, id: uid('310', i), custom_syllabus_node_id: row.id, confidence_status: i ? 'green' : 'amber' }));
+    ({ ...template, id: uid('310', i), custom_syllabus_node_id: row.id, confidence_status: i < open ? 'amber' : 'green' }));
   return { ...returningStudent(), ...tables, user_subjects: [subject], syllabus_notes: [], chapter_deadlines: [], paper_attempts: [], custom_components: [] };
 }
+/** The only chapter lacks one confident outcome. */
+const almostDone = () => physics(1);
+/** One more confident outcome makes ten, in either of two chapters that stay incomplete. */
+const nine = () => physics(3, [{ title: 'Kinematics', outcomes: 6 }, { title: 'Waves', outcomes: 6 }]);
 
 test('a new student starts a streak with the first rating of the day', async ({ page }) => {
   const backend = await visit(page, '/');
@@ -30,7 +40,7 @@ test('a new student starts a streak with the first rating of the day', async ({ 
   await expect(counter(page)).toHaveAccessibleName('Study streak: 1 day, today is done');
   // More work on the same day changes nothing.
   await rating(page, '1.2 ').selectOption('confident');
-  await expect(page.getByText('Saving…')).toHaveCount(0);
+  await saved(page);
   await page.getByRole('link', { name: 'Dashboard' }).click();
   await expect(momentum(page)).toContainText('Day one is done');
   await expect(momentum(page).getByRole('listitem').last()).toContainText('studied');
@@ -88,18 +98,17 @@ test('a failed save changes nothing', async ({ page }) => {
 
 for (const goal of [7, 14, 30, 60, 100]) {
   test('a streak of ' + goal + ' days is celebrated once', async ({ page }) => {
-    const backend = await visit(page, '/physics/syllabus', { studied: before(goal - 1) });
+    await visit(page, '/physics/syllabus', { studied: before(goal - 1) });
     await expect(counter(page)).toHaveText(String(goal - 1));
-    // Shorter ones were reached before.
-    for (const less of [7, 14, 30, 60].filter(item => item < goal)) backend.milestones.set('streak:' + less, 'taken');
+    // Shorter ones were completed by earlier saves.
+    await messages(page, 0);
     await rating(page, '1.1 ').selectOption('needs_revision');
     await expect(celebration(page)).toHaveCount(1);
     await expect(celebration(page)).toContainText(goal + '-day study streak!');
     await expect(counter(page)).toHaveText(String(goal));
     await page.reload();
     await expect(counter(page)).toHaveText(String(goal));
-    await page.waitForTimeout(500);
-    await expect(celebration(page)).toHaveCount(0);
+    await messages(page, 0);
   });
 }
 
@@ -109,13 +118,11 @@ test('one message for a chapter, a subject and a streak from the same save', asy
   await rating(page, '1.1 ').selectOption('confident');
   await expect(celebration(page)).toContainText('Physics Mastered!');
   await expect(celebration(page)).toContainText('a 7-day streak');
-  await page.waitForTimeout(500);
-  await expect(celebration(page)).toHaveCount(1);
+  await messages(page, 1);
 });
 
 test('another device shows the streak, without a second celebration', async ({ page, browser }) => {
   const backend = await visit(page, '/physics/syllabus', { tables: almostDone(), studied: before(6) });
-  await expect.poll(() => backend.milestones.has('start')).toBe(true);
   await rating(page, '1.1 ').selectOption('confident');
   await expect(celebration(page)).toHaveCount(1);
   const context = await browser.newContext(phone);
@@ -125,17 +132,12 @@ test('another device shows the streak, without a second celebration', async ({ p
   await expect(counter(tablet)).toHaveText('7');
   // Reaching the same achievements again on the other device isn't news either.
   await rating(tablet, '1.1 ').selectOption('needs_revision');
-  await expect(tablet.getByText('Saving…')).toHaveCount(0);
+  await saved(tablet);
   await rating(tablet, '1.1 ').selectOption('confident');
-  await expect(tablet.getByText('Saving…')).toHaveCount(0);
-  await tablet.waitForTimeout(500);
-  await expect(celebration(tablet)).toHaveCount(0);
+  await saved(tablet);
+  await messages(tablet, 0);
   await context.close();
 });
-
-const summary = (request: Request) => request.url().endsWith('study_summary');
-/** Something that can be let go later. */
-const gate = () => { let open: () => void; return { closed: new Promise<void>(done => { open = done; }), open: () => open() }; };
 
 for (const [when, held] of [['while the streak service has not answered yet', true], ['right after the first answer', false]] as const) {
   test('the first achievement is celebrated ' + when, async ({ page }) => {
@@ -144,15 +146,14 @@ for (const [when, held] of [['while the streak service has not answered yet', tr
     if (held) backend.holds = request => summary(request) ? first.closed : undefined;
     await page.goto('/physics/syllabus');
     await rating(page, '1.1 ').selectOption('confident');
-    await expect(page.getByText('Saving…')).toHaveCount(0);
-    if (held) await expect(celebration(page)).toHaveCount(0);
+    await saved(page);
+    if (held) await messages(page, 0);
     first.open();
     await expect(celebration(page)).toContainText('Physics Mastered!');
     // The outcomes that were confident before are history.
     await expect(celebration(page)).not.toContainText('first confident');
-    expect(backend.milestones.get('outcomes:1')).toBe('taken');
-    await page.waitForTimeout(500);
-    await expect(celebration(page)).toHaveCount(1);
+    expect(backend.milestones.has('outcomes:1')).toBe(true);
+    await messages(page, 1);
   });
 }
 
@@ -172,14 +173,13 @@ for (const [order, late] of [['before', true], ['after', false]] as const) {
     await tablet.goto(new URL('/physics/syllabus', page.url()).href);
     await expect(counter(tablet)).toHaveText('7');
     await expect.poll(() => backend.milestones.has('chapter:' + backend.tables.custom_syllabus_nodes.find(row => row.node_type === 'topic').id)).toBe(true);
-    await tablet.waitForTimeout(500);
-    if (late) await expect(celebration(page)).toHaveCount(0);
+    await messages(tablet, 0);
+    if (late) expect(await celebration(page).count()).toBe(0);
     records.open();
     await expect(celebration(page)).toContainText('Physics Mastered!');
     await expect(celebration(page)).toContainText('a 7-day streak');
-    await page.waitForTimeout(300);
-    await expect(celebration(page)).toHaveCount(1);
-    await expect(celebration(tablet)).toHaveCount(0);
+    await messages(page, 1);
+    expect(await celebration(tablet).count()).toBe(0);
     await context.close();
   });
 }
@@ -196,12 +196,150 @@ for (const studied of [[], null]) {
     await other.addInitScript(entry => localStorage.setItem(...entry), await page.evaluate(() => Object.entries(localStorage).find(([key]) => key.startsWith('sb-')) as [string, string]));
     await other.goto('/physics/syllabus');
     await expect(rating(other, '1.1 ')).toHaveValue('confident');
-    await other.waitForTimeout(500);
+    await messages(other, 0);
     records.open();
     await expect(celebration(page)).toContainText('Physics Mastered!');
-    await expect(celebration(other)).toHaveCount(0);
+    await messages(other, 0);
   });
 }
+
+for (const [first, name] of [['this device', 'the device whose save earned it'], ['the other device', 'the other device']] as const) {
+  test('two devices save, and ' + name + ' asks first', async ({ page, browser }) => {
+    const backend = await visit(page, '/physics/syllabus', { tables: nine() });
+    await expect(rating(page, '1.1 ')).toHaveValue('in_progress');
+    const context = await browser.newContext(phone);
+    const other = await context.newPage();
+    await backend.attach(other);
+    await other.goto(new URL('/physics/syllabus', page.url()).href);
+    await expect(rating(other, '1.2 ')).toHaveValue('in_progress');
+    const answers = gate();
+    if (first !== 'this device') backend.holds = request => request.frame().page() === page && (request.method() === 'GET' || summary(request)) ? answers.closed : undefined;
+    // The tenth confident outcome is rated here, the eleventh there.
+    await rating(page, '1.1 ').selectOption('confident');
+    await expect.poll(() => backend.tables.user_syllabus_progress.filter(row => row.confidence_status === 'green').length).toBe(10);
+    if (first === 'this device') await expect(celebration(page)).toContainText('10 confident outcomes!');
+    await rating(other, '1.2 ').selectOption('confident');
+    await saved(other);
+    await expect.poll(() => backend.milestones.has('outcomes:10')).toBe(true);
+    await messages(other, 0);
+    answers.open();
+    await expect(celebration(page)).toContainText('10 confident outcomes!');
+    await messages(page, 1);
+    await context.close();
+  });
+}
+
+/** Signs out and in again without loading the page again. */
+async function signInAgain(page: Page) {
+  await page.getByRole('button', { name: 'Open account menu' }).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  await page.getByLabel('Email').fill(credentials.email);
+  await page.getByLabel('Password', { exact: true }).fill(credentials.password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+}
+
+test('signing out and in again repeats no message', async ({ page }) => {
+  await visit(page, '/physics/syllabus', { tables: nine(), studied: before(6) });
+  await rating(page, '1.1 ').selectOption('needs_revision');
+  await expect(celebration(page)).toContainText('7-day study streak!');
+  await signInAgain(page);
+  await expect(counter(page)).toHaveText('7');
+  await messages(page, 0);
+  // What the second visit earns is news, and only that.
+  await page.getByRole('link', { name: 'Physics' }).first().click();
+  await page.getByRole('link', { name: 'Syllabus', exact: true }).click();
+  await rating(page, '1.2 ').selectOption('confident');
+  await expect(celebration(page)).toContainText('10 confident outcomes!');
+  await expect(celebration(page)).not.toContainText('streak');
+});
+
+test('a save that ends after signing out is no news in the next visit', async ({ page }) => {
+  const backend = await visit(page, '/physics/syllabus', { studied: before(6) });
+  await expect(counter(page)).toHaveText('6');
+  const answer = gate();
+  backend.holds = request => request.url().endsWith('set_syllabus_progress') ? answer.closed : undefined;
+  await rating(page, '1.1 ').selectOption('needs_revision');
+  await expect.poll(() => backend.days.size).toBe(7);
+  await signInAgain(page);
+  await expect(counter(page)).toHaveText('7');
+  await messages(page, 0);
+  const requests = asked(backend);
+  answer.open();
+  // The late answer has the summary asked for again.
+  await expect.poll(() => asked(backend)).toBeGreaterThan(requests);
+  await messages(page, 0);
+  await expect(counter(page)).toHaveText('7');
+});
+
+test('a lost answer and then a refresh still lead to the message, once', async ({ page }) => {
+  const backend = await visit(page, '/physics/syllabus', { studied: before(6) });
+  await expect(counter(page)).toHaveText('6');
+  let lost = 0;
+  // The server records the achievement both times, but nothing of it arrives.
+  backend.loses = request => summary(request) && lost < 2 && !!++lost;
+  await rating(page, '1.1 ').selectOption('needs_revision');
+  await expect.poll(() => lost).toBe(2);
+  expect(backend.milestones.has('streak:7')).toBe(true);
+  await messages(page, 0);
+  await comeBack(page);
+  await expect(celebration(page)).toContainText('7-day study streak!');
+  await expect(counter(page)).toHaveText('7');
+  await comeBack(page);
+  await messages(page, 1);
+});
+
+test('a save whose own answer is lost still counts, but nobody can tell whose it was', async ({ page }) => {
+  const backend = await visit(page, '/physics/syllabus', { tables: nine(), studied: before(6) });
+  await expect(counter(page)).toHaveText('6');
+  let lost = 0;
+  backend.loses = request => request.url().endsWith('set_syllabus_progress') && !lost++;
+  await rating(page, '1.1 ').selectOption('confident');
+  await expect(page.getByRole('alert').first()).toContainText('We couldn’t confirm this change.');
+  // The records are read again and show it, with its day and its achievements.
+  await expect(rating(page, '1.1 ')).toHaveValue('confident');
+  await expect(counter(page)).toHaveText('7');
+  expect([...backend.milestones.keys()]).toEqual(expect.arrayContaining(['outcomes:10', 'streak:7']));
+  await messages(page, 0);
+  // The next save doesn’t bring them up either.
+  await rating(page, '1.2 ').selectOption('confident');
+  await saved(page);
+  await messages(page, 0);
+});
+
+test('the first look fails and work goes on: nothing is lost, and the message follows', async ({ page }) => {
+  let down = true;
+  const tables = physics(3);
+  const backend = await visit(page, '/robots.txt', { tables });
+  backend.fails = request => down && summary(request);
+  await page.goto('/physics/syllabus');
+  await rating(page, '1.1 ').selectOption('confident');
+  await saved(page);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect.poll(() => asked(backend)).toBeGreaterThan(2);
+  await messages(page, 0);
+  down = false;
+  await comeBack(page);
+  await expect(celebration(page)).toContainText('Your first confident outcome!');
+  await messages(page, 1);
+  await expect(rating(page, '1.1 ')).toHaveValue('confident');
+  expect(backend.tables.user_syllabus_progress.map(row => row.confidence_status)).toEqual(['green', 'amber', 'amber']);
+  expect(backend.days.size).toBe(1);
+});
+
+test('a streak that ended long ago is recorded, but is no news', async ({ page }) => {
+  const backend = await visit(page, '/robots.txt', { studied: before(8, 40) });
+  const first = gate();
+  // Nothing has been recorded for this student when the save arrives.
+  backend.holds = request => summary(request) ? first.closed : undefined;
+  await page.goto('/physics/syllabus');
+  await rating(page, '1.1 ').selectOption('needs_revision');
+  await saved(page);
+  first.open();
+  await expect(counter(page)).toHaveText('1');
+  await messages(page, 0);
+  await counter(page).click();
+  await expect(page.getByRole('dialog')).toContainText('Streaks reached: 7 days');
+});
 
 for (const [which, reload] of [['the first summary', true], ['a later summary', false]] as const) {
   test(which + ' from before a save cannot stay on screen after it', async ({ page }) => {
@@ -213,7 +351,7 @@ for (const [which, reload] of [['the first summary', true], ['a later summary', 
     backend.holds = request => summary(request) && holding ? old.closed : undefined;
     if (reload) await page.goto('/physics/syllabus');
     // Coming back after a while asks again.
-    else await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 400_000; window.dispatchEvent(new Event('visibilitychange')); });
+    else await comeBack(page);
     await expect.poll(() => asked(backend)).toBeGreaterThan(requests);
     await expect(rating(page, '1.1 ')).toBeEnabled();
     holding = false;
@@ -241,9 +379,13 @@ test('after travelling west every place agrees on today', async ({ page }) => {
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(counter(page)).toHaveAccessibleName('Study streak: 1 day');
   await expect(momentum(page)).toContainText('A little study today will keep your streak going.');
-  await expect(momentum(page).getByRole('listitem').last()).toContainText('studied');
+  // The last days end today. The later date is mentioned instead.
+  await expect(momentum(page)).toContainText('already counts too, from another time zone.');
+  await expect(momentum(page).getByRole('listitem').last()).toContainText('no study');
+  await expect(momentum(page)).toContainText('0 days of the last 7 · 0 days of the last 30');
   await counter(page).click();
   await expect(page.getByRole('dialog').locator('dl')).toContainText('TodayNot yet');
+  await expect(page.getByRole('dialog')).toContainText('0 study days in the last 30 days');
   await page.keyboard.press('Escape');
   // Today's work joins the later date.
   await page.goto('/physics/syllabus');
@@ -252,17 +394,35 @@ test('after travelling west every place agrees on today', async ({ page }) => {
   expect(backend.days.size).toBe(2);
 });
 
+test('back in a time zone whose last answer is kept, a save counts for the date there', async ({ page }) => {
+  const device = await page.context().newCDPSession(page);
+  const move = async (timezoneId: string) => {
+    await device.send('Emulation.setTimezoneOverride', { timezoneId });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  };
+  await device.send('Emulation.setTimezoneOverride', { timezoneId: 'Pacific/Honolulu' });
+  const backend = await visit(page, '/physics/syllabus');
+  await expect(counter(page)).toHaveText('0');
+  const requests = asked(backend);
+  await move('Pacific/Kiritimati');
+  await expect.poll(() => asked(backend)).toBe(requests + 1);
+  await move('Pacific/Honolulu');
+  await rating(page, '1.1 ').selectOption('needs_revision');
+  await expect(counter(page)).toHaveAccessibleName('Study streak: 1 day, today is done');
+  expect([...backend.days.keys()]).toEqual([new Date(Date.now() - 10 * 3_600_000).toISOString().slice(0, 10)]);
+});
+
 test('an existing student gets no burst of old achievements', async ({ page }) => {
   const backend = await visit(page, '/');
   await expect.poll(() => backend.milestones.has('papers:1')).toBe(true);
-  await page.waitForTimeout(500);
-  await expect(celebration(page)).toHaveCount(0);
-  expect(asked(backend, 'take_milestones')).toBe(1);
+  await messages(page, 0);
+  expect(asked(backend)).toBe(1);
 });
 
 test('without the database change the app works as before', async ({ page }) => {
   await visit(page, '/physics/syllabus', { tables: almostDone(), studied: null });
   await expect.poll(() => page.evaluate(() => Object.keys(localStorage).some(key => key.includes('achievements')))).toBe(true);
+  await messages(page, 0);
   await expect(counter(page)).toHaveCount(0);
   await rating(page, '1.1 ').selectOption('confident');
   await expect(celebration(page)).toContainText('Physics Mastered!');
@@ -274,10 +434,10 @@ test('without the database change the app works as before', async ({ page }) => 
 test('a failing streak service disturbs nothing, and recovers', async ({ page }) => {
   let down = true;
   const backend = await visit(page, '/robots.txt', { studied: before(3) });
-  backend.fails = request => down && /study_summary|take_milestones/.test(request.url());
+  backend.fails = request => down && summary(request);
   await page.goto('/physics/syllabus');
   await rating(page, '1.1 ').selectOption('needs_revision');
-  await expect(page.getByText('Saving…')).toHaveCount(0);
+  await saved(page);
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(counter(page)).toHaveCount(0);
   down = false;
@@ -301,7 +461,7 @@ test('the day of the device’s time zone decides', async ({ browser, baseURL })
   const backend = await visit(page, '/physics/syllabus');
   await rating(page, '1.1 ').selectOption('needs_revision');
   await expect(counter(page)).toHaveText('1');
-  expect([...backend.days]).toEqual([new Date(Date.now() + 14 * 3_600_000).toISOString().slice(0, 10)]);
+  expect([...backend.days.keys()]).toEqual([new Date(Date.now() + 14 * 3_600_000).toISOString().slice(0, 10)]);
   await context.close();
 });
 

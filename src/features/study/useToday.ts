@@ -21,3 +21,9 @@ export const useToday = () => useChecked(today);
 
 export const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const useTimeZone = () => useChecked(timeZone);
+
+/** Sends the time zone along with a request whose study day depends on it. The server keeps no zone, so none can be out of date. */
+export function inZone<T extends { setHeader: (name: string, value: string) => unknown }>(request: T, zone = timeZone()) {
+  request.setHeader('x-time-zone', zone);
+  return request;
+}

@@ -1,18 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import type { ActiveSubject, Attempt, Deadline, StudyData, Topic } from '@/features/study/model';
 import { emptyStudy } from '@/features/study/model';
-import { achieved, deadlineResult, type Achievement } from './achievements';
+import { achieved, deadlineResult, describe as named, type Achievement } from './achievements';
 import { celebrate } from './messages';
 
 const subject = (id: string, name = id) => ({ id, name, userSubjectId: 'us-' + id }) as ActiveSubject;
 const topic = (id: string, chapterId: string, status: Topic['status'], subjectId = 'math', stage?: string) => ({
   id, chapterId, status, subjectId, mainTopic: 'Chapter ' + chapterId,
-  node: { user_subject_id: 'us-' + subjectId, description: stage ? 'Stage: ' + stage : null },
+  node: { user_subject_id: 'us-' + subjectId, description: stage ? 'Stage: ' + stage : null }, progress: { last_reviewed_at: at(id), created_at: at('0') },
 }) as Topic;
-const attempts = (n: number) => Array.from({ length: n }, (_, i) => ({ id: 'a' + i, score: i ? 40 : 0 }) as Attempt);
+/** Later for a longer or greater ID. */
+const at = (id: string) => '2027-01-01T' + id.padStart(6, '0');
+const attempts = (n: number) => Array.from({ length: n }, (_, i) => ({ id: 'a' + i, score: i ? 40 : 0, created_at: at(String(i)) }) as Attempt);
 const records = (topics: Topic[], data: Partial<StudyData> = {}, subjects = [subject('math', 'Mathematics')]) =>
   ({ subjects, topics, data: { ...emptyStudy, ...data } });
-const codes = (...args: Parameters<typeof records>) => achieved(records(...args)).map(item => item.code);
+const codes = (...args: Parameters<typeof records>) => Object.keys(achieved(records(...args)));
 const many = (n: number) => [...Array.from({ length: n }, (_, i) => topic('t' + i, 'c', 'Green')), topic('open', 'c', 'Amber')];
 
 describe('achievements', () => {
@@ -44,8 +46,26 @@ describe('achievements', () => {
   it('does not master a subject without outcomes', () => {
     expect(codes([topic('1', 'c', 'Green')], {}, [subject('math'), subject('physics')])).not.toContain('subject:us-physics');
   });
+  it('gives each the time of the save that earned it, whatever the order of the records', () => {
+    const rows = [topic('3', 'c', 'Green'), topic('1', 'c', 'Green'), topic('5', 'd', 'Green'), topic('2', 'c', 'Green'), topic('4', 'd', 'Green')];
+    expect(achieved(records(rows, { attempts: attempts(6).reverse() }))).toEqual({ 'outcomes:1': at('1'), 'chapter:c': at('3'), 'chapter:d': at('5'),
+      'subject:us-math': at('5'), 'papers:1': at('0'), 'papers:5': at('4') });
+    const more = [...Array.from({ length: 11 }, (_, i) => topic(String(i + 10), 'c', 'Green')), topic('9', 'c', 'Amber')].reverse();
+    expect(achieved(records(more))).toEqual({ 'outcomes:1': at('10'), 'outcomes:10': at('19') });
+  });
+  it('counts a rating without a time of its own from the day it was added', () => {
+    expect(achieved(records([{ ...topic('1', '1', 'Green'), progress: { last_reviewed_at: null, created_at: at('7') } as Topic['progress'] }])))
+      .toEqual({ 'outcomes:1': at('7'), 'subject:us-math': at('7') });
+  });
+  it('finds the names behind the codes', () => {
+    const from = records([topic('1', 'c', 'Green')]);
+    expect(['subject:us-math', 'chapter:c', 'outcomes:10', 'streak:7'].map(code => named(code, from))).toEqual([
+      { code: 'subject:us-math', kind: 'subject', id: 'us-math', name: 'Mathematics' }, { code: 'chapter:c', kind: 'chapter', id: 'c', name: 'Chapter c' },
+      { code: 'outcomes:10', kind: 'outcomes', count: 10 }, { code: 'streak:7', kind: 'streak', count: 7 }]);
+    expect(['subject:gone', 'chapter:gone', 'start', 'something:new'].map(code => named(code, from))).toEqual([null, null, null, null]);
+  });
   it('puts no name into a code', () => {
-    expect(JSON.stringify(codes([topic('1', 'c', 'Green')]))).not.toMatch(/Chapter|Mathematics/);
+    expect(JSON.stringify(achieved(records([topic('1', 'c', 'Green')])))).not.toMatch(/Chapter|Mathematics/);
   });
 });
 

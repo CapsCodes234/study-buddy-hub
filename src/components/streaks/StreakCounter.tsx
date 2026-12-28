@@ -39,7 +39,7 @@ function Details({ streaks }: { streaks: Streaks }) {
           {day.studied && <Check aria-hidden className="size-3.5" />}
         </span>)}
       </div>
-      <p aria-hidden className="mt-2 flex justify-between text-xs text-muted-foreground"><span>{displayDate(month[0].date)}</span><span>{month[29].date === streaks.today ? 'Today' : displayDate(month[29].date)}</span></p>
+      <p aria-hidden className="mt-2 flex justify-between text-xs text-muted-foreground"><span>{displayDate(month[0].date)}</span><span>Today</span></p>
     </div>
     {goals.length > 0 && <p className="text-sm"><span aria-hidden>🏅 </span>Streaks reached: {goals.join(', ')} days</p>}
     <p className="text-xs leading-relaxed text-muted-foreground">A day counts when you change a confidence rating, record a marked paper or finish a planner task.
@@ -49,18 +49,18 @@ function Details({ streaks }: { streaks: Streaks }) {
 
 /** The current streak in the header, with details behind it. It stays away while there is nothing certain to show. */
 export function StreakCounter({ user }: { user: string }) {
-  const { data } = useStreaks(user);
-  if (!data) return null;
+  const { streaks } = useStreaks(user);
+  if (!streaks) return null;
   return <Dialog>
     <DialogTrigger asChild>
       <Button variant="ghost" className="gap-1 px-2 tabular-nums"
-        aria-label={'Study streak: ' + plural(data.current, 'day') + (studiedToday(data) ? ', today is done' : '')}>
-        <StreakFlame streaks={data} />{data.current}
+        aria-label={'Study streak: ' + plural(streaks.current, 'day') + (studiedToday(streaks) ? ', today is done' : '')}>
+        <StreakFlame streaks={streaks} />{streaks.current}
       </Button>
     </DialogTrigger>
     <DialogContent className="max-w-sm">
       <DialogHeader><DialogTitle>Study streak</DialogTitle></DialogHeader>
-      <Details streaks={data} />
+      <Details streaks={streaks} />
     </DialogContent>
   </Dialog>;
 }

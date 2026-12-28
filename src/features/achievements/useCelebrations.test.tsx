@@ -1,369 +1,296 @@
 import { act, renderHook } from '@testing-library/react';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { emptyStudy, type ActiveSubject, type Attempt, type Topic, type Workspace } from '@/features/study/model';
-import { claimPaper, claimRating, claimStudy } from './claims';
+import type { StreakAnswer } from '@/features/streaks/useStreaks';
+import { emptyStudy, type ActiveSubject, type Attempt, type StudyData, type Topic, type Workspace } from '@/features/study/model';
+import { noteSave, ownSaves } from './saves';
 import { useCelebrations, useCelebrationsOf } from './useCelebrations';
 
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(() => 7), { dismiss: vi.fn() }) }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 const shown = () => vi.mocked(toast).mock.calls.map(([title]) => title);
+const details = (call = 0) => vi.mocked(toast).mock.calls[call][1].description;
 
+/** Times of saves, in order. Those from `old` were made before this visit. */
+const at = (second: number) => '2027-03-01T12:00:' + String(second).padStart(2, '0') + '.123456+00:00';
+const old = '2026-01-05T08:00:00+00:00';
 // Each test has its own accounts, because a list is kept for the whole visit.
 let n = 0;
 let user = '';
 const subject = { id: 'math', name: 'Mathematics', userSubjectId: 'us' } as ActiveSubject;
-const topic = (id: string, status: Topic['status'], version = 1) => ({
-  id, status, chapterId: 'c', subjectId: 'math', mainTopic: 'Vectors', node: { user_subject_id: 'us' }, progress: { version },
+const topic = (id: string, status: Topic['status'], time = old, chapterId = 'c', mainTopic = 'Vectors') => ({
+  id, status, chapterId, subjectId: 'math', mainTopic, node: { user_subject_id: 'us' }, progress: { last_reviewed_at: time, created_at: old },
 }) as Topic;
-const attempt = (operation: string) => ({ id: operation, client_operation_id: operation, score: 5 }) as Attempt;
-const work = (topics: Topic[], attempts: Attempt[] = [], owner = user): Workspace =>
-  ({ user: owner, subjects: [subject], topics, data: { ...emptyStudy, attempts } });
-const open = (records: Workspace, ready = true) =>
-  renderHook(({ ready, records }) => useCelebrations({ loaded: ready, ready }, records, null, async () => []), { initialProps: { ready, records } });
-const settled = () => act(async () => { await new Promise(done => setTimeout(done)); });
-const rate = (outcome: string, version: number) => act(async () => { await claimRating(user, outcome, async () => ({ version })); });
-const stored = (owner = user) => JSON.parse(localStorage.getItem('study-buddy-hub:achievements:' + owner));
+const attempt = (time: string) => ({ id: time, score: 5, created_at: time }) as Attempt;
+const work = (topics: Topic[], data: Partial<StudyData> = {}, owner = user): Workspace =>
+  ({ user: owner, subjects: [subject], topics, data: { ...emptyStudy, ...data } });
+const key = (owner = user) => 'study-buddy-hub:achievements:' + owner;
+const stored = (owner = user) => JSON.parse(localStorage.getItem(key(owner)));
+const save = (time: string) => act(async () => { await noteSave(Promise.resolve(time), saved => saved); });
 
-beforeEach(() => { user = 'student-' + ++n; localStorage.clear(); vi.mocked(toast).mockClear(); });
-afterEach(() => vi.restoreAllMocks());
+/** What the server answers now to a question of this tab. Without a list it is a server that keeps none. */
+const answer = (milestones: Record<string, string> | null, current = 0): StreakAnswer => ({ saves: ownSaves(),
+  streaks: milestones && { today: '2027-03-01', current, best: current, total: current, days: [], milestones } });
+type Props = { records: Workspace; answer?: StreakAnswer; ready?: boolean };
+const open = (records: Workspace, first?: StreakAnswer, ready = true) =>
+  renderHook(({ records, answer, ready = true }: Props) => useCelebrations(ready, records, answer), { initialProps: { records, answer: first, ready } });
 
-describe('celebrations', () => {
-  it('notes earlier achievements silently, then celebrates a new one once', async () => {
-    const { rerender, unmount } = open(work([topic('1', 'Green'), topic('2', 'Amber')]));
+beforeEach(() => { user = 'student-' + ++n; localStorage.clear(); vi.mocked(toast).mockClear(); vi.mocked(toast.dismiss).mockClear(); });
+afterEach(() => { vi.restoreAllMocks(); renderHook(() => useCelebrationsOf('nobody')).unmount(); });
+
+/** The same records, worked out by the server or, where it keeps no list, by the app. */
+const everything = (time: string) => ({ 'outcomes:1': time, 'chapter:c': time, 'subject:us': time });
+describe.each([['with the list of the account', true], ['without one', false]])('celebrations %s', (_, listed) => {
+  const given = (milestones: Record<string, string>) => answer(listed ? milestones : null);
+
+  it('are silent about earlier achievements, then show a new one once', async () => {
+    const { rerender, unmount } = open(work([topic('1', 'Green'), topic('2', 'Amber')]), given({ 'outcomes:1': old }));
     expect(shown()).toEqual([]);
-    expect(stored().codes).toEqual(['outcomes:1']);
-    await rate('2', 2);
-    expect(shown()).toEqual([]); // Saved, but the records with it haven't been read yet.
-    const done = work([topic('1', 'Green'), topic('2', 'Green', 2)]);
-    rerender({ ready: true, records: done });
-    await settled();
+    expect(stored()).toEqual({ version: 1, codes: ['outcomes:1'], times: { 'outcomes:1': old } });
+    await save(at(1));
+    const records = work([topic('1', 'Green'), topic('2', 'Green', at(1))]);
+    const after = given({ 'outcomes:1': old, 'chapter:c': at(1), 'subject:us': at(1) });
+    rerender({ records, answer: after });
     expect(shown()).toEqual(['Mathematics Mastered!']);
-    rerender({ ready: true, records: { ...done, topics: [...done.topics] } });
+    expect(details()).toBe('Also: Vectors completed');
+    rerender({ records: { ...records, topics: [...records.topics] }, answer: { ...after } });
     unmount();
-    open(done);
+    open(records, { ...after });
     expect(shown()).toHaveLength(1);
   });
 
-  it('waits for the records: an unfinished or failed load is not an empty history', async () => {
-    const { rerender } = open(work([]), false);
+  it('wait for the records and the answer: a load that isn’t finished is not an empty history', async () => {
+    const records = work([topic('1', 'Green')]);
+    const { rerender } = open(records, given(everything(old)), false);
     expect(stored()).toBeNull();
-    rerender({ ready: true, records: work([topic('1', 'Green')]) });
-    await settled();
+    rerender({ records, answer: undefined });
+    expect(stored()).toBeNull();
+    rerender({ records, answer: given(everything(old)) });
     expect(shown()).toEqual([]);
     expect(stored().codes).toContain('outcomes:1');
   });
 
-  it('lets a new student earn the first achievement', async () => {
+  it('let a new student earn the first achievement, also if the save was faster than the first answer', async () => {
     const { rerender } = open(work([]));
-    expect(stored().codes).toEqual([]);
-    await act(() => claimPaper(user, 'op', async () => undefined));
-    rerender({ ready: true, records: work([], [attempt('op')]) });
-    await settled();
+    await save(at(1));
+    rerender({ records: work([], { attempts: [attempt(at(1))] }), answer: given({ 'papers:1': at(1) }) });
     expect(shown()).toEqual(['First past paper marked!']);
   });
 
-  it('does not celebrate a failed save, even if the change turns up later', async () => {
-    const { rerender } = open(work([topic('1', 'Amber')]));
-    await act(async () => { await claimRating(user, '1', async () => { throw Error('lost'); }).catch(() => undefined); });
-    rerender({ ready: true, records: work([topic('1', 'Green', 2)]) });
-    await settled();
+  it('are not shown for a save that failed, even if the change turns up later', async () => {
+    const { rerender } = open(work([topic('1', 'Amber')]), given({}));
+    await act(async () => { await noteSave(Promise.reject(Error('lost')), String).catch(() => undefined); });
+    rerender({ records: work([topic('1', 'Green', at(1))]), answer: given(everything(at(1))) });
     expect(shown()).toEqual([]);
     expect(stored().codes).toContain('chapter:c');
   });
 
-  it('does not celebrate work from another device', async () => {
-    const { rerender } = open(work([topic('1', 'Amber')]));
-    rerender({ ready: true, records: work([topic('1', 'Green', 2)], [attempt('elsewhere')]) });
-    await settled();
+  it('are not shown for work from another device', async () => {
+    const { rerender } = open(work([topic('1', 'Amber')]), given({}));
+    rerender({ records: work([topic('1', 'Green', at(1))], { attempts: [attempt(at(2))] }), answer: given({ ...everything(at(1)), 'papers:1': at(2) }) });
     expect(shown()).toEqual([]);
   });
 
-  it('separates its own rating from what arrived with it', async () => {
-    const other = (status: Topic['status']) => ({ ...topic('9', status, 5), chapterId: 'd', mainTopic: 'Series' });
-    const { rerender } = open(work([topic('1', 'Amber'), topic('2', 'Amber'), other('Red')]));
-    await rate('1', 2);
-    rerender({ ready: true, records: work([topic('1', 'Green', 2), topic('2', 'Amber'), other('Green')], [attempt('elsewhere')]) });
-    await settled();
+  it('separate the own save from what arrived with it', async () => {
+    const { rerender } = open(work([topic('1', 'Amber'), topic('2', 'Amber'), topic('9', 'Red', old, 'd', 'Series')]), given({}));
+    await save(at(1));
+    rerender({ records: work([topic('1', 'Green', at(1)), topic('2', 'Amber'), topic('9', 'Green', at(2), 'd', 'Series')], { attempts: [attempt(at(3))] }),
+      answer: given({ 'outcomes:1': at(1), 'chapter:d': at(2), 'papers:1': at(3) }) });
     expect(shown()).toEqual(['Your first confident outcome!']);
     expect(stored().codes).toEqual(expect.arrayContaining(['chapter:d', 'papers:1']));
   });
 
-  it('never repeats an achievement that was lost and reached again', async () => {
-    const { rerender } = open(work([topic('1', 'Amber')]));
-    await rate('1', 2);
-    rerender({ ready: true, records: work([topic('1', 'Green', 2)]) });
-    await settled();
+  it('are never repeated when something was lost and reached again', async () => {
+    const { rerender } = open(work([topic('1', 'Amber')]), given({}));
+    await save(at(1));
+    rerender({ records: work([topic('1', 'Green', at(1))]), answer: given(everything(at(1))) });
     expect(shown()).toHaveLength(1);
-    rerender({ ready: true, records: work([topic('1', 'Red', 3)]) });
-    await rate('1', 4);
-    rerender({ ready: true, records: work([topic('1', 'Green', 4)]) });
-    rerender({ ready: true, records: work([topic('1', 'Green', 4), topic('new', null)]) });
-    await rate('new', 1);
-    rerender({ ready: true, records: work([topic('1', 'Green', 4), topic('new', 'Green')]) });
-    await settled();
+    await save(at(2));
+    rerender({ records: work([topic('1', 'Red', at(2))]), answer: given(everything(at(1))) });
+    await save(at(3));
+    rerender({ records: work([topic('1', 'Green', at(3))]), answer: given(everything(at(1))) });
     expect(shown()).toHaveLength(1);
   });
 
-  it('waits while another save is still open, so nothing is noted as already known', async () => {
-    const { rerender } = open(work([topic('1', 'Amber')]));
-    let answer: (row: { version: number }) => void;
+  it('are shown although the new records arrived before the answer to the save', async () => {
+    const { rerender } = open(work([topic('1', 'Amber')]), given({}));
+    let arrive: (time: string) => void;
     let saving: Promise<unknown>;
-    act(() => { saving = claimRating(user, '1', () => new Promise<{ version: number }>(done => { answer = done; })); });
-    rerender({ ready: true, records: work([topic('1', 'Green', 2)]) }); // A refresh was faster than the answer.
-    expect(stored().codes).toEqual([]);
-    await act(async () => { answer({ version: 2 }); await saving; });
-    await settled();
+    act(() => { saving = noteSave(new Promise<string>(done => { arrive = done; }), time => time); });
+    const records = work([topic('1', 'Green', at(1))]);
+    rerender({ records, answer: given(everything(at(1))) });
+    expect(shown()).toEqual([]);
+    await act(async () => { arrive(at(1)); await saving; });
+    rerender({ records, answer: given(everything(at(1))) }); // Asked for again after every save.
     expect(shown()).toEqual(['Mathematics Mastered!']);
   });
 
-  it('keeps accounts apart and clears the last one from the screen', async () => {
+  it('survive an answer from before the save', async () => {
+    const { rerender } = open(work([topic('1', 'Amber')]), given({}));
+    const early = given({});
+    await save(at(1));
+    rerender({ records: work([topic('1', 'Amber')]), answer: early });
+    expect(shown()).toEqual([]);
+    rerender({ records: work([topic('1', 'Green', at(1))]), answer: given(everything(at(1))) });
+    expect(shown()).toEqual(['Mathematics Mastered!']);
+  });
+
+  it('are not shown when a chapter becomes complete later, because the last open outcome was removed', async () => {
+    const before = { 'outcomes:1': old, 'chapter:z': old };
+    const done = topic('0', 'Green', old, 'z', 'Series');
+    const { rerender } = open(work([done, topic('1', 'Amber'), topic('2', 'Red')]), given(before));
+    await save(at(1));
+    rerender({ records: work([done, topic('1', 'Green', at(1)), topic('2', 'Red')]), answer: given(before) });
+    rerender({ records: work([done, topic('1', 'Green', at(1))]), answer: given({ ...everything(at(1)), ...before }) });
+    expect(stored().times['chapter:c']).toBe(at(1));
+    expect(shown()).toEqual([]);
+  });
+
+  it('are not silenced by a tab of this browser that only looked on', async () => {
+    const { rerender } = open(work([topic('1', 'Amber')]), given({}));
+    await save(at(1));
+    localStorage.setItem(key(), JSON.stringify({ version: 1, codes: Object.keys(everything('')), times: everything(at(1)) }));
+    rerender({ records: work([topic('1', 'Green', at(1))]), answer: given(everything(at(1))) });
+    expect(shown()).toEqual(['Mathematics Mastered!']);
+  });
+
+  it('are silent about what version 1.2.5 celebrated in this browser', async () => {
+    localStorage.setItem(key(), JSON.stringify({ version: 1, codes: Object.keys(everything('')) }));
+    const { rerender } = open(work([topic('1', 'Amber')]), given({}));
+    await save(at(1));
+    rerender({ records: work([topic('1', 'Green', at(1))]), answer: given(everything(at(1))) });
+    expect(shown()).toEqual([]);
+  });
+
+  it('are shown once when storage is blocked or unreadable', async () => {
+    localStorage.setItem(key(), '{"version":99');
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw Error('blocked'); });
+    const { rerender } = open(work([topic('1', 'Amber')]), given({}));
+    for (const time of [at(1), at(3)]) {
+      await save(time);
+      rerender({ records: work([topic('1', 'Green', time)]), answer: given(everything(at(1))) });
+      await save(at(2));
+      rerender({ records: work([topic('1', 'Amber', at(2))]), answer: given(everything(at(1))) });
+    }
+    expect(shown()).toHaveLength(1);
+  });
+
+  it('keep accounts apart, and clear the last one from the screen', async () => {
     const first = user;
     const account = renderHook(({ id }) => useCelebrationsOf(id), { initialProps: { id: user } });
-    const screen = open(work([topic('1', 'Amber')]));
-    await rate('1', 2);
-    screen.rerender({ ready: true, records: work([topic('1', 'Green', 2)]) });
-    await settled();
+    const screen = open(work([topic('1', 'Amber')]), given({}));
+    await save(at(1));
+    screen.rerender({ records: work([topic('1', 'Green', at(1))]), answer: given(everything(at(1))) });
     screen.unmount();
     expect(toast.dismiss).not.toHaveBeenCalled(); // Another page of the same account.
     user = 'other-' + n;
     account.rerender({ id: user });
     expect(toast.dismiss).toHaveBeenCalledWith(7);
-    const second = open(work([topic('1', 'Amber')]));
-    expect(stored().codes).toEqual([]);
-    await rate('1', 2);
-    second.rerender({ ready: true, records: work([topic('1', 'Green', 2)]) });
-    await settled();
+    const second = open(work([topic('1', 'Amber')]), given({}));
+    await save(at(2));
+    second.rerender({ records: work([topic('1', 'Green', at(2))]), answer: given(everything(at(2))) });
     expect(shown()).toHaveLength(2);
-    expect(stored(first).codes).toContain('chapter:c');
+    expect(stored(first).times['chapter:c']).toBe(at(1));
+    expect(stored().times['chapter:c']).toBe(at(2));
   });
 
-  it.each([['celebrates on the next page', false, 1], ['drops what an account that left had saved', true, 0]])('%s', async (_, leaves, times) => {
+  it.each([['are shown on the next page', false, 1], ['are dropped with the account', true, 0]])('%s', async (_, leaves, times) => {
     const account = renderHook(({ id }) => useCelebrationsOf(id), { initialProps: { id: user } });
-    const page = open(work([topic('1', 'Amber')]));
-    await rate('1', 2);
+    const page = open(work([topic('1', 'Amber')]), given({}));
+    await save(at(1));
     page.unmount();
-    if (leaves) account.rerender({ id: 'someone-else' });
-    open(work([topic('1', 'Green', 2)]));
-    await settled();
+    // Out and in again, without loading the page again.
+    if (leaves) for (const id of [undefined, user]) account.rerender({ id });
+    open(work([topic('1', 'Green', at(1))]), given(everything(at(1))));
     expect(shown()).toHaveLength(times);
   });
 
-  it('still celebrates only once when storage is blocked or unreadable', async () => {
-    localStorage.setItem('study-buddy-hub:achievements:' + user, '{"version":99');
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw Error('blocked'); });
-    const { rerender } = open(work([topic('1', 'Amber')]));
-    await rate('1', 2);
-    const done = work([topic('1', 'Green', 2)]);
-    rerender({ ready: true, records: done });
-    rerender({ ready: true, records: { ...done, topics: [...done.topics] } });
-    await settled();
-    expect(shown()).toHaveLength(1);
-  });
-
-  it('celebrates a rating that beats the first look at the lists, and still no history', async () => {
-    const turns: (() => void)[] = [];
-    const request = (_name: string, work: () => unknown) => new Promise(done => turns.push(() => done(work())));
-    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { locks: { request } }));
-    const { rerender } = renderHook(({ ready, records }) => useCelebrations({ loaded: true, ready }, records, null, async () => []),
-      { initialProps: { ready: false, records: work([topic('1', 'Green'), topic('2', 'Amber')]) } });
-    await rate('2', 2); // While the records are being read again.
-    rerender({ ready: true, records: work([topic('1', 'Green'), topic('2', 'Green', 2)]) });
-    await act(async () => turns.forEach(turn => turn()));
-    expect(stored().codes).toContain('outcomes:1');
-    expect(shown()).toEqual(['Mathematics Mastered!']);
-    expect(vi.mocked(toast).mock.calls[0][1].description).not.toMatch(/first confident/i);
-    vi.unstubAllGlobals();
-  });
-
-  it('keeps to its turn when tabs share a lock', async () => {
-    const request = vi.fn(async (_name: string, work: () => unknown) => { await Promise.resolve(); return work(); });
-    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { locks: { request } }));
-    const { rerender } = open(work([topic('1', 'Amber')]));
-    await act(async () => undefined);
-    await rate('1', 2);
-    // Another tab showed it first.
-    localStorage.setItem('study-buddy-hub:achievements:' + user, JSON.stringify({ version: 1, codes: [], shown: ['outcomes:1', 'chapter:c', 'subject:us'] }));
-    await act(async () => rerender({ ready: true, records: work([topic('1', 'Green', 2)]) }));
-    expect(request).toHaveBeenCalled();
+  it('belong to the visit in which the save began', async () => {
+    const account = renderHook(({ id }) => useCelebrationsOf(id), { initialProps: { id: user } });
+    let arrive: (time: string) => void;
+    const saving = noteSave(new Promise<string>(done => { arrive = done; }), time => time);
+    for (const id of [undefined, user]) account.rerender({ id });
+    await act(async () => { arrive(at(1)); await saving; });
+    expect(ownSaves()).toEqual([]);
+    const { rerender } = open(work([topic('1', 'Green', at(1)), topic('2', 'Amber')]), given({ 'outcomes:1': at(1) }));
     expect(shown()).toEqual([]);
-    vi.unstubAllGlobals();
+    await save(at(2));
+    rerender({ records: work([topic('1', 'Green', at(1)), topic('2', 'Green', at(2))]), answer: given({ 'outcomes:1': at(1), 'chapter:c': at(2), 'subject:us': at(2) }) });
+    expect(shown()).toEqual(['Mathematics Mastered!']);
+    expect(details()).not.toMatch(/first confident/i);
   });
 
-  it('is not silenced by a tab that only looked on', async () => {
-    const { rerender } = open(work([topic('1', 'Amber')]));
-    await rate('1', 2);
-    // The other tab read the new records first and noted them, without a message.
-    localStorage.setItem('study-buddy-hub:achievements:' + user, JSON.stringify({ version: 1, codes: ['outcomes:1', 'chapter:c', 'subject:us'] }));
-    rerender({ ready: true, records: work([topic('1', 'Green', 2)]) });
-    await settled();
-    expect(shown()).toEqual(['Mathematics Mastered!']);
+  it('compare a deadline with the day on which the chapter was finished', async () => {
+    const deadlines = [{ custom_syllabus_node_id: 'c', due_at: '2027-03-01T12:00:00Z', status: 'planned' }] as StudyData['deadlines'];
+    vi.useFakeTimers({ now: Date.parse('2027-03-04T12:00:00Z') }); // The answer took days.
+    try {
+      const { rerender } = open(work([topic('1', 'Amber'), topic('2', 'Red', old, 'd')], { deadlines }), given({}));
+      await save(at(1));
+      rerender({ records: work([topic('1', 'Green', at(1)), topic('2', 'Red', old, 'd')], { deadlines }), answer: given({ 'chapter:c': at(1) }) });
+      expect(shown()).toEqual(['You completed Vectors on time!']);
+    } finally { vi.useRealTimers(); }
   });
 });
 
-describe('celebrations that belong to the account', () => {
-  type Props = { records: Workspace; account: Parameters<typeof useCelebrations>[2] };
-  const list = (milestones: string[] = [], more = {}) => ({ started: true, waiting: [], milestones, best: 0, saves: 0, ...more });
-  const everything = ['chapter:c', 'outcomes:1', 'subject:us'];
-  const streaks = ['streak:7', 'streak:14', 'streak:30', 'streak:60', 'streak:100'];
-  const signIn = (records: Workspace, account: Props['account'], take: (show: string[], known: string[], signal: AbortSignal) => Promise<string[]>) =>
-    renderHook(({ records, account }: Props) => useCelebrations({ loaded: true, ready: true }, records, account, take), { initialProps: { records, account } });
-  const study = () => act(() => claimStudy(user, async () => undefined));
-  const grant = async (show: string[]) => show.filter(code => !code.startsWith('streak:'));
-
-  it('keeps what was earned until the list of the account is known', async () => {
-    const take = vi.fn(grant);
-    const { rerender } = signIn(work([topic('1', 'Amber')]), undefined, take);
-    await rate('1', 2);
-    const records = work([topic('1', 'Green', 2)]);
-    rerender({ records, account: undefined });
-    await settled();
-    expect(take).not.toHaveBeenCalled();
-    rerender({ records, account: list() });
-    await settled();
+describe('streaks', () => {
+  it('share the message with what else the save earned', async () => {
+    const { rerender } = open(work([topic('1', 'Amber')]), answer({}, 6));
+    await save(at(1));
+    rerender({ records: work([topic('1', 'Green', at(1))]), answer: answer({ ...everything(at(1)), 'streak:7': at(1) }, 7) });
     expect(shown()).toEqual(['Mathematics Mastered!']);
+    expect(details()).toContain('a 7-day streak');
   });
-  it.each([['before', false], ['after', true]])('celebrates the first achievement of a new account whose list starts %s the save', async (_, started) => {
-    const { rerender } = signIn(work([topic('1', 'Amber')]), list([], { started }), grant);
-    await rate('1', 2);
-    rerender({ records: work([topic('1', 'Green', 2)]), account: list([], { started: true, saves: 1 }) });
-    await settled();
-    expect(shown()).toEqual(['Mathematics Mastered!']);
-  });
-  it('asks for nothing when there is nothing new', async () => {
-    const take = vi.fn(async () => []);
-    signIn(work([topic('1', 'Green')]), list(everything), take);
-    await settled();
-    expect(take).not.toHaveBeenCalled();
-    expect(stored().codes).toContain('chapter:c');
-  });
-  it('is silent about history: the first call and an existing student', async () => {
-    const take = vi.fn(async () => []);
-    signIn(work([topic('1', 'Green')]), list([], { started: false }), take);
-    await settled();
-    expect(take.mock.calls).toEqual([[[], expect.arrayContaining(everything), expect.any(AbortSignal)]]);
-    expect(shown()).toEqual([]);
-  });
-  it('has work from another device recorded, without asking for its message', async () => {
-    const take = vi.fn(async (show: string[]) => show);
-    const { rerender } = signIn(work([topic('1', 'Amber')]), list(), take);
-    rerender({ records: work([topic('1', 'Green', 2)]), account: list([], { waiting: ['streak:7'], best: 7 }) });
-    await settled();
-    expect(take.mock.calls.map(([show]) => show)).toEqual([[]]);
-    expect(shown()).toEqual([]);
-  });
-  it('is silent if another device was given the achievement', async () => {
-    const { rerender } = signIn(work([topic('1', 'Amber')]), list(), async () => []);
-    await rate('1', 2);
-    rerender({ records: work([topic('1', 'Green', 2)]), account: list() });
-    await settled();
-    expect(shown()).toEqual([]);
-  });
-  it('asks for its own achievement although another device had it recorded first', async () => {
-    const take = vi.fn(grant);
-    const { rerender } = signIn(work([topic('1', 'Amber')]), list(), take);
-    await rate('1', 2);
-    rerender({ records: work([topic('1', 'Green', 2)]), account: list(everything, { waiting: everything, saves: 1 }) });
-    await settled();
-    expect(shown()).toEqual(['Mathematics Mastered!']);
-  });
-  it('is silent about what this browser celebrated before the account had a list', async () => {
-    localStorage.setItem('study-buddy-hub:achievements:' + user, JSON.stringify({ version: 1, codes: everything }));
-    const { rerender } = signIn(work([topic('1', 'Amber')]), list(), async codes => codes.filter(code => everything.includes(code)));
-    await rate('1', 2);
-    rerender({ records: work([topic('1', 'Green', 2)]), account: list() });
-    await settled();
-    expect(shown()).toEqual([]);
-  });
-  it('announces a streak once, together with what else the save earned', async () => {
-    const take = vi.fn(async (show: string[]) => show.filter(code => everything.includes(code) || code === 'streak:7'));
-    const { rerender } = signIn(work([topic('1', 'Amber')]), list(), take);
-    await rate('1', 2);
-    const records = work([topic('1', 'Green', 2)]);
-    rerender({ records, account: list() }); // The summary from before the save.
-    await settled();
-    rerender({ records, account: list([...everything, 'streak:7'], { best: 7, saves: 1 }) });
-    await settled();
-    expect(take).toHaveBeenCalledTimes(1);
-    expect(shown()).toEqual(['Mathematics Mastered!']);
-    expect(vi.mocked(toast).mock.calls[0][1].description).toContain('a 7-day streak');
-  });
-  it('announces a streak from a planner task, once a summary from after the save shows it', async () => {
-    const take = vi.fn(async () => ['streak:14']);
-    const { rerender } = signIn(work([]), list(), take);
-    await study();
-    // Requested before the save, answered after it. It says nothing about the save.
-    rerender({ records: work([]), account: list() });
-    await settled();
-    expect(take).not.toHaveBeenCalled();
-    rerender({ records: work([]), account: list(['streak:7', 'streak:14'], { waiting: ['streak:14'], best: 14, saves: 1 }) });
-    await settled();
-    expect(take.mock.calls).toEqual([[streaks, [], expect.any(AbortSignal)]]);
+  it('can come from a save that changes no record on the page, such as a finished task', async () => {
+    const { rerender } = open(work([]), answer({ 'streak:7': old }, 13));
+    await save(at(1));
+    rerender({ records: work([]), answer: answer({ 'streak:7': old, 'streak:14': at(1) }, 14) });
     expect(shown()).toEqual(['14-day study streak!']);
   });
-  it('has a streak added that the server could not record with the study day', async () => {
-    const take = vi.fn(async () => ['streak:7']);
-    const { rerender } = signIn(work([]), list(), take);
-    await study();
-    rerender({ records: work([]), account: list([], { best: 7, saves: 1 }) });
-    await settled();
-    expect(shown()).toEqual(['7-day study streak!']);
-  });
-  it('keeps two that overlap apart', async () => {
-    const answers: ((codes: string[]) => void)[] = [];
-    const take = vi.fn((_: string[]) => new Promise<string[]>(done => { answers.push(done); }));
-    const second = (status: Topic['status'], version = 1) => ({ ...topic('2', status, version), chapterId: 'd', mainTopic: 'Series' });
-    const { rerender } = signIn(work([topic('1', 'Amber'), second('Amber')]), list(), take);
-    await rate('1', 2);
-    rerender({ records: work([topic('1', 'Green', 2), second('Amber')]), account: list() });
-    await rate('2', 2);
-    rerender({ records: work([topic('1', 'Green', 2), second('Green', 2)]), account: list() });
-    await settled();
-    expect(take).toHaveBeenCalledTimes(1);
-    await act(async () => { answers[0](['chapter:c', 'outcomes:1']); });
-    await settled();
-    expect(take.mock.calls[1][0]).toEqual(expect.arrayContaining(['chapter:d', 'subject:us']));
-    expect(take.mock.calls[1][0]).not.toContain('chapter:c');
-    await act(async () => { answers[1](['chapter:d', 'subject:us']); });
-    expect(shown()).toHaveLength(2);
-  });
-  it('shows it after a short interruption, and gives up after a few attempts', async () => {
-    vi.useFakeTimers();
-    try {
-      const wait = (time: number) => act(async () => { await vi.advanceTimersByTimeAsync(time); });
-      let offline = true;
-      const take = vi.fn(async (show: string[]) => { if (offline) throw Error('offline'); return grant(show); });
-      const { rerender } = signIn(work([topic('1', 'Amber')]), list(), take);
-      await rate('1', 2);
-      rerender({ records: work([topic('1', 'Green', 2)]), account: list() });
-      await wait(0);
-      expect(shown()).toEqual([]);
-      offline = false;
-      await wait(5_000);
-      expect(shown()).toEqual(['Mathematics Mastered!']);
-
-      offline = true;
-      take.mockClear();
-      await act(() => claimPaper(user, 'op', async () => undefined));
-      rerender({ records: work([topic('1', 'Green', 2)], [attempt('op')]), account: list() });
-      for (let i = 0; i < 24; i++) await wait(5_000); // React renders between the steps.
-      const attempts = take.mock.calls.length;
-      expect(attempts).toBeGreaterThan(2);
-      expect(attempts).toBeLessThan(7);
-      for (let i = 0; i < 24; i++) await wait(5_000);
-      expect(take).toHaveBeenCalledTimes(attempts);
-    } finally { vi.useRealTimers(); }
-  });
-  it('shows nothing to the next account, and gives up the request', async () => {
-    let answer: (codes: string[]) => void;
-    let left: AbortSignal;
-    const account = renderHook(({ id }) => useCelebrationsOf(id), { initialProps: { id: user } });
-    const { rerender } = signIn(work([topic('1', 'Amber')]), list(), (_, __, signal) => { left = signal; return new Promise(done => { answer = done; }); });
-    await rate('1', 2);
-    rerender({ records: work([topic('1', 'Green', 2)]), account: list() });
-    await settled();
-    account.rerender({ id: 'someone-else' });
-    expect(left.aborted).toBe(true);
-    await act(async () => { answer(everything); });
+  it('that another device completed are its own, whoever asks first', async () => {
+    const { rerender } = open(work([]), answer({}, 6));
+    await save(at(2));
+    rerender({ records: work([]), answer: answer({ 'streak:7': at(1) }, 7) });
     expect(shown()).toEqual([]);
+  });
+  it.each([['recorded only now', { 'streak:7': old }], ['that ended while no answer came', { 'streak:7': at(1) }]])('%s are no news', async (_, milestones) => {
+    const { rerender } = open(work([]));
+    await save(at(1));
+    rerender({ records: work([]), answer: answer(milestones, 1) });
+    expect(shown()).toEqual([]);
+    expect(stored().codes).toEqual(['streak:7']);
+  });
+  it('are not repeated after signing out and in, with the next achievement of the account', async () => {
+    const account = renderHook(({ id }) => useCelebrationsOf(id), { initialProps: { id: user } });
+    const first = open(work([]), answer({}, 6));
+    await save(at(1));
+    first.rerender({ records: work([]), answer: answer({ 'streak:7': at(1) }, 7) });
+    first.unmount();
+    for (const id of [undefined, user]) account.rerender({ id });
+    const second = open(work([topic('1', 'Amber'), topic('2', 'Red')]), answer({ 'streak:7': at(1) }, 7));
+    await save(at(2));
+    second.rerender({ records: work([topic('1', 'Green', at(2)), topic('2', 'Red')]), answer: answer({ 'streak:7': at(1), 'outcomes:1': at(2) }, 7) });
+    expect(shown()).toEqual(['7-day study streak!', 'Your first confident outcome!']);
+    expect(details(1)).not.toMatch(/streak/);
+  });
+  it('are left alone by a server that stops keeping the list', async () => {
+    localStorage.setItem(key(), JSON.stringify({ version: 1, codes: ['streak:7'], times: { 'streak:7': at(1) } }));
+    await save(at(1));
+    open(work([]), answer(null));
+    expect(shown()).toEqual([]);
+  });
+});
+
+describe('two saves at almost the same time', () => {
+  it('get a message each, and an answer that already knows the second one doesn’t show it twice', async () => {
+    const both = (first: Topic['status'], second: Topic['status']) => work([topic('1', first, at(1)), topic('2', second, at(2), 'd', 'Series'), topic('3', 'Red')]);
+    const { rerender } = open(both('Amber', 'Amber'), answer({}));
+    await save(at(1));
+    const early = { ...answer({ 'chapter:c': at(1), 'chapter:d': at(2) }), saves: [at(1)] };
+    await save(at(2));
+    rerender({ records: both('Green', 'Green'), answer: early });
+    expect(shown()).toHaveLength(1);
+    expect(details()).toBe('Also: Series completed');
+    rerender({ records: both('Green', 'Green'), answer: answer({ 'chapter:c': at(1), 'chapter:d': at(2) }) });
+    expect(shown()).toHaveLength(1);
   });
 });
