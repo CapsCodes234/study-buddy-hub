@@ -2,7 +2,7 @@
 
 Checked on 28 December 2026, on a Windows computer with Node 24 and Edge, using made-up records only. The migration ran on an isolated local database and in CI, never on the hosted project. No hosted account was created and no hosted record was read or changed.
 
-Two independent reviews found defects: eight in the first version (`5650a92`) and eleven in the corrected one (`0c71b65`). All were real and were reproduced on the reviewed version. All have permanent tests. Most of the eleven had one cause, so the design was [made simpler](#what-was-simplified) instead of patched again.
+Three independent reviews found defects: eight in the first version (`5650a92`), eleven in the second (`0c71b65`) and three in the third (`04c3ce2`). All were real and were reproduced on the reviewed version. All have permanent tests. Most of the eleven had one cause, so the design was [made simpler](#what-was-simplified) instead of patched again. The three of the last review concern [achievements that nobody had asked for yet](#third-review).
 
 | Check | Result |
 | --- | --- |
@@ -10,7 +10,7 @@ Two independent reviews found defects: eight in the first version (`5650a92`) an
 | Unit tests | 344 of 344 |
 | [Browser suite](../../OPERATIONS.md#which-checks-run-where) on the production build | 149 of 149 |
 | Database rules | 331 of 331. The database lint found nothing |
-| Several devices at the same moment | 17 of 17, see [waiting](#waiting) |
+| Several devices at the same moment | 39 of 39, see [waiting](#waiting) |
 | Subject catalogue, backup tool, runtime package audit | Passed, no known vulnerabilities |
 | The app in a browser with the real database functions | 8 of 8: ratings, a task and a paper, lost answers, two writing devices in both orders, two time zones there and back, and late answers after a change of account |
 | v1.2.4 and v1.2.5 with the changed database | Both work as before. They send no time zone, and their ratings count as study in UTC |
@@ -29,17 +29,38 @@ Nothing is handed out any more. All rows of one save carry the same server time,
 
 | | Reviewed version | Now |
 | --- | --- | --- |
-| Functions and triggers in the database | 11 and 7 | 5 and 4 |
+| Functions and triggers in the database | 11 and 7 | 7 and 11 |
 | Functions the app can call, and their inputs | 2, with a zone, codes and a device ID | 1, without inputs |
 | Locks for each account | 1 | None |
-| Lines in the migration | 285 | 175 |
+| Lines in the migration | 285 | 242 |
 | Lines of app code for streaks and achievements | 433 | 276 |
+
+After the second review it was 5 functions, 4 triggers and 175 lines. The rest came with the third review.
 
 No requirement was dropped for it. The time zone now comes with each request instead of being remembered.
 
+## Third review
+
+Achievements were only worked out when a device asked for the summary. Until then they existed only as the records that had earned them. All three findings follow from that, or from trusting a time in those records. They were reproduced with the real migration on a local PostgreSQL database, where every save was a transaction of its own. The reviewed version failed 12 of the 17 new checks. All 17 pass now, and they run in CI. The [design page](MIGRATION.md#before-something-changes) explains the correction.
+
+| Checked, each before the first summary | Reviewed version | Now |
+| --- | --- | --- |
+| A confident outcome is saved, then the rating reversed. No summary and no time zone, as in v1.2.4 and v1.2.5 | Achievement lost | Kept, with the time of the save that earned it |
+| A chapter and a subject are completed, then one rating reversed | Both lost | Both kept, each with its own time |
+| Five papers are marked, then all deleted | Both paper goals lost | Both kept |
+| Eleven confident outcomes, then four reversed | The goal of ten lost, the first outcome credited to a later save | Both kept, with the first and the tenth save |
+| A subject is deleted or archived, or gets another outcome | Lost | Kept |
+| The outcome is rated confident again later | Counted from the later save | The first time stays, and there is one row |
+| The last open outcome is deleted or moved, or a subject restored | Credited to an earlier study save and announced | Recorded with the time of the change, not announced |
+| Two saves at the same moment reach ten outcomes, a chapter and a subject together, then a rating is reversed | All three lost | Kept. If one of the two saves is undone, nothing is recorded |
+| A save or a reversal is undone or refused | Nothing wrong recorded | The same |
+| The table of achievements is locked | Saves unaffected, but a reversal lost the achievement | Saves unaffected. A reversal goes through after about half a second. What is still true is recorded later, what the reversal took away is lost, see [the limit](MIGRATION.md#before-something-changes) |
+| Two changes need each other's rows | Achievements lost | Both changes go through and the achievements are kept |
+| A request names its own time for a paper | Accepted | Replaced by the server's time. The date of the paper stays, and a restored backup keeps its times |
+
 ## Second review
 
-"Before" is the reviewed version, "after" the present one.
+"Before" is the version reviewed then, "after" the present one.
 
 | Finding | Before | After |
 | --- | --- | --- |
@@ -80,23 +101,26 @@ Measured in repeated runs on the local database and in CI, with real connections
 | --- | --- | --- |
 | Another save on the same date is still open, then stored or undone | 4 to 61 ms | The day is kept either way |
 | Another device is recording achievements | 4 to 126 ms | The day is kept |
-| The whole table of study days is locked | 1,003 to 1,059 ms | The save is stored without its day. The next save on that date adds it |
+| The whole table of study days is locked | 1,003 to 1,059 ms | The save is stored without its day. The next study save on that date adds it. If there is none, the day stays missing. |
+
+| The whole table of achievements is locked, and a confident rating is reversed | 514 to 526 ms | The reversal is stored |
+| A rating is reversed while the subject is being deleted on another device | The deletion took 545 to 586 ms | Both are stored |
 
 Ten connections at once stored 200 ratings, 8 papers and 8 tasks of one student. They made one study day, and every achievement was stored once. In about half of the runs one of the nine achievements stayed without a message, and once two did. That happens when a save on one device starts before a save on another and ends after it, and the achievement needs both. The other device has already looked by then.
 
 The time of a save is exact to the microsecond. Two devices that save in the same one can't be told apart, so both show the message. This happened in 5 of 20 runs, because the connections of the test run in step on one computer. With eight devices made to finish a task at the same moment, it happened to 4 of 90 made-up students. For the other 86, one device showed it.
 
-For a student with five years of daily study and 1,500 outcomes, a summary took 12 to 23 ms. A save took 1 to 2 ms longer than without the triggers.
+For a student with five years of daily study and 1,500 outcomes, a summary took 12 to 31 ms. A save that adds something took 1 to 2 ms longer than without the triggers. Measured once each, with 1,475 confident outcomes: reversing a rating took 14 to 16 ms, deleting a chapter with its outcomes 42 ms, adding 200 outcomes 28 ms, and deleting the whole subject 0.6 seconds.
 
 ## Undo and recovery
 
-The rehearsal used a made-up student with a streak of seven days. A busy table stopped the undo after 2.0 seconds and nothing had changed. The undo then removed all 4 triggers and 5 functions. Days and achievements stayed the same to the letter, ratings were still saved, and a second undo changed nothing. A copy of the migration brought back exactly the same functions, rules, columns and triggers. The streak of seven days was there again, the next day made it eight, and every achievement had kept its time. On a database without the feature, the migration and its copy ran one after the other with the same result.
+The rehearsal used a made-up student with a streak of seven days. A busy table stopped the undo after 1.0 second and nothing had changed. The undo then removed all 11 triggers and 7 functions. Days and achievements stayed the same to the letter, ratings were still saved, and a second undo changed nothing. A copy of the migration brought back exactly the same functions, rules, columns and triggers. The streak of seven days was there again, the next day made it eight, and every achievement had kept its time. On a database without the feature, the migration and its copy ran one after the other with the same result.
 
 ## Faults put in on purpose
 
 36 faults were put into the migration and 38 into the app, at least one for each finding that concerns them. The tests catch all of them. One got through at first. With it, a chapter would have been announced late, when its last open outcome was deleted after another save. It has a test now.
 
-The test with several devices was tried against four more: the unique index of the reviewed version, a lock for each account, no time limit for a locked table, and every device being told that its own save earned the achievement. It catches all four.
+The test with several devices was tried against four more: the unique index of the reviewed version, a lock for each account, no time limit for a locked table, and every device being told that its own save earned the achievement. It catches all four. Eleven more went into the correction of the third review, such as a missing trigger, a longer wait and a change that credits the earlier save. All are caught.
 
 ## Changed tests
 
@@ -105,6 +129,7 @@ The test with several devices was tried against four more: the unique index of t
 - **The test with several devices had a mistake of its own,** and CI found it after the push. To see whether another session had begun, the test read a list that Postgres doesn't renew within a transaction. If it looked too early, it waited in vain and failed. In local runs it had always looked late enough. Now it looks again each time, and it passes whichever session begins first.
 - **The same test claimed that no message ever appears on two devices.** It allows that now for two saves in the same microsecond, and for nothing else.
 - **The test with a second device that only looks on** counted the message at the end. On a slow connection the message had closed by then, after its 8 seconds. The test now rests the pointer on it, as a student could, and still wants exactly one message with the right text.
+- **A helper of the database rules** moved the stored times back while a student was signed in. That counts as a change now, so the helper works without a student, as maintenance does. The rules themselves are the same, and two cover the new functions as well.
 - **A second row for one date is allowed now.** The tests require that the date counts once.
 - **After travelling west** the squares and counts must end today. The earlier test wanted the later date among them.
 - **A server without the functions is asked once after each study save.** Earlier the app stopped asking.

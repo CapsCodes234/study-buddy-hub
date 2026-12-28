@@ -29,6 +29,8 @@ If the list arrives late, a streak that has ended since is not announced. A dead
 
 An achievement stays on the list when it is lost. Rating an outcome down and up again, or adding an outcome to a finished chapter and finishing it again, doesn't repeat it.
 
+It also stays if no device has asked for it yet. Before a rating is reversed, a paper deleted, a subject archived or the syllabus changed, the database records what has been reached. A chapter that is completed by deleting or moving its last open outcome joins the list with the time of that change, without a message.
+
 ## The account's list
 
 The database works the achievements out from the saved records and keeps the list for the account. `study_summary` adds what is new and returns the whole list, with the streaks. Reading uses nothing up: every device gets the same answer, however often it asks, and knows from the times which achievements are its own.
@@ -40,7 +42,7 @@ The browser also keeps a list, under `study-buddy-hub:achievements:<account ID>`
 - It remembers what v1.2.5 already celebrated in this browser.
 - It takes the place of the account's list if the database doesn't have the function yet. The app then works out the achievements itself, by the same rules and without streaks, and each browser has its own list.
 
-**Limits.** If the page is closed or reloaded before the message appears, the message is left out. The same happens if the answer to the save itself is lost, because the app then has to treat it as failed. The achievement itself stays in both cases. A missing message was preferred to a repeated one.
+**Limits.** If the page is closed or reloaded before the message appears, the message is left out. The same happens if the answer to the save itself is lost, because the app then has to treat it as failed. It can also happen when saves of two devices overlap and the achievement needs both. If two devices save in the very same microsecond, both show the message. So a message isn't guaranteed to appear exactly once. The achievement itself is stored once for the account in all these cases. One [rare limit](releases/v1.2.6/MIGRATION.md#before-something-changes) is left: recording it can fail at the very moment at which its evidence is changed.
 
 ## Study streaks
 
@@ -53,7 +55,7 @@ The browser also keeps a list, under `study-buddy-hub:achievements:<account ID>`
 | Finishing a study session, task or assignment in the planner | Adding, editing or reopening one |
 | | Signing in, opening pages, reminders, imports, saves that failed or were repeated |
 
-Any number of these on one date makes one study day. Reopening a task and finishing it again on another day counts for that day too. Streaks are personal encouragement, so nothing guards against someone who only wants a higher number.
+Any number of these on one date makes one study day. There is one exception: if the whole table of study days is locked for more than about a second, a save goes through without its day. The next study save on that date adds it. If there is none, the day stays missing. Reopening a task and finishing it again on another day counts for that day too. Streaks are personal encouragement, so nothing guards against someone who only wants a higher number.
 
 ### How the streak is counted
 

@@ -188,3 +188,156 @@ students('a save goes on while something about motivation is busy', create(1, { 
     assert.equal(await stored(2), '7 days, 2 ratings, streak 7', 'the next save on that day adds it');
   });
 });
+
+// From here on every save is a transaction of its own, as from the app, and nobody has asked for a summary yet.
+// Versions before v1.2.6 never ask, and they send no time zone.
+const old = n => `set role authenticated;\nselect set_config('request.jwt.claim.sub', '${student(n)}', false) \\g /dev/null\n`;
+const versionOf = (table, item) => `(select version from public.${table} where id = '${item}')`;
+const change = (n, item, status) => `select 'changed '||(to_json(last_reviewed_at)#>>'{}') from public.set_syllabus_progress('${id(1, n)}',null,'${id(2, n, item)}','${status}',
+  (select version from public.user_syllabus_progress where custom_syllabus_node_id = '${id(2, n, item)}' and deleted_at is null));\n`;
+const paper = (n, item, columns = '', values = '') => `insert into public.paper_attempts(id,user_id,user_subject_id,client_operation_id,score,max_marks${columns})
+  values ('${id(5, n, item)}','${student(n)}','${id(1, n)}',gen_random_uuid(),50,75${values}) returning 'saved '||(to_json(created_at)#>>'{}');\n`;
+const removePaper = (n, item) => `select from public.soft_delete_paper_attempt('${id(5, n, item)}',${versionOf('paper_attempts', id(5, n, item))}) \\g /dev/null\n`;
+const removeOutcome = (n, item) => `select 'removed '||(to_json(deleted_at)#>>'{}') from public.soft_delete_custom_syllabus_node('${id(2, n, item)}',${versionOf('custom_syllabus_nodes', id(2, n, item))});\n`;
+const archive = (n, archived) => `select from public.set_user_subject_archived('${id(1, n)}',${archived},${versionOf('user_subjects', id(1, n))}) \\g /dev/null\n`;
+/** Puts these outcomes into one chapter. */
+const chapter = (n, ...items) => `insert into public.custom_syllabus_nodes(id,user_id,user_subject_id,node_type,title) values ('${id(4, n)}','${student(n)}','${id(1, n)}','topic','Made up');
+update public.custom_syllabus_nodes set parent_id = '${id(4, n)}' where id in (${items.map(item => `'${id(2, n, item)}'`).join()});`;
+const times = (out, word = 'saved') => out.split('\n').filter(line => line.startsWith(word + ' ')).map(line => line.slice(word.length + 1));
+const achieved = async n => JSON.parse((await session(as(n) + summary)).slice(8)).milestones;
+const recorded = n => session(`select coalesce(string_agg(milestone_code,' ' order by milestone_code),'') from public.user_milestones where user_id = '${student(n)}'`);
+const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+const lockMilestones = 'reset role; begin; lock table public.user_milestones in access exclusive mode;\n';
+const milestonesLocked = when("exists (select from pg_locks where mode = 'AccessExclusiveLock' and granted and relation = 'public.user_milestones'::regclass)", 'The table was not locked.');
+
+students('an achievement outlasts the records that earned it', range(1, 9).map(n => create(n, { outcomes: n === 3 ? 12 : 3 })).join('') + chapter(2, 1, 2) + chapter(7, 1, 2), async t => {
+  await t.test('a confident outcome, reversed before any summary, also in an older version', async () => {
+    const [first] = times(await session(old(1) + rate(1, 1) + change(1, 1, 'red')));
+    assert.deepEqual(await achieved(1), { 'outcomes:1': first });
+    const later = await session(as(1) + change(1, 1, 'green') + summary + change(1, 1, 'amber') + change(1, 1, 'green') + summary);
+    assert.deepEqual(JSON.parse(times(later, 'summary').at(-1)).milestones, { 'outcomes:1': first }, 'earning it again changes nothing');
+    assert.equal(await recorded(1), 'outcomes:1');
+  });
+  await t.test('a chapter and a subject, reversed before any summary', async () => {
+    const saves = times(await session(old(2) + rate(2, 1) + rate(2, 2) + rate(2, 3) + change(2, 1, 'amber')));
+    assert.deepEqual(await achieved(2), { 'outcomes:1': saves[0], ['chapter:' + id(4, 2)]: saves[1], ['subject:' + id(1, 2)]: saves[2] });
+  });
+  await t.test('several goals passed before the reversals', async () => {
+    const saves = times(await session(old(3) + range(1, 11).map(item => rate(3, item)).join('') + range(1, 4).map(item => change(3, item, 'red')).join('')));
+    assert.deepEqual(await achieved(3), { 'outcomes:1': saves[0], 'outcomes:10': saves[9] });
+  });
+  await t.test('marked papers, deleted before any summary', async () => {
+    const saves = times(await session(old(4) + range(1, 5).map(item => paper(4, item)).join('') + range(1, 5).map(item => removePaper(4, item)).join('')));
+    assert.deepEqual(await achieved(4), { 'papers:1': saves[0], 'papers:5': saves[4] });
+  });
+  await t.test('a subject that is deleted or archived, or gets another outcome', async () => {
+    const all = saves => ({ 'outcomes:1': saves[0], ['subject:' + id(1, 5)]: saves[2] });
+    const work = n => range(1, 3).map(item => rate(n, item)).join('');
+    const deleted = times(await session(old(5) + work(5) + `select from public.soft_delete_user_subject('${id(1, 5)}',${versionOf('user_subjects', id(1, 5))}) \\g /dev/null\n`));
+    assert.deepEqual(await achieved(5), all(deleted));
+    const archived = times(await session(old(6) + work(6) + archive(6, true)));
+    assert.deepEqual(await achieved(6), { 'outcomes:1': archived[0], ['subject:' + id(1, 6)]: archived[2] });
+    const longer = times(await session(old(7) + work(7) + `insert into public.custom_syllabus_nodes(user_id,user_subject_id,parent_id,node_type,title) values ('${student(7)}','${id(1, 7)}','${id(4, 7)}','learning_outcome','New');\n`));
+    assert.deepEqual(await achieved(7), { 'outcomes:1': longer[0], ['chapter:' + id(4, 7)]: longer[1], ['subject:' + id(1, 7)]: longer[2] });
+  });
+  await t.test('the same rating saved again before any summary keeps the first time', async () => {
+    const [first] = times(await session(old(8) + rate(8, 1) + change(8, 1, 'green')));
+    assert.deepEqual(await achieved(8), { 'outcomes:1': first });
+  });
+  await t.test('nothing is recorded for work that failed or was undone', async () => {
+    assert.match(await session(old(9) + `begin;\n${rate(9, 1)}${change(9, 1, 'red')}rollback;\nselect 'end';`), /end$/);
+    assert.deepEqual([await recorded(9), await achieved(9)], ['', {}]);
+    // The reversal is undone or refused. The rating stays, and so does what it earns.
+    const [first] = times(await session(old(9) + rate(9, 1) + `begin;\n${change(9, 1, 'red')}rollback;`));
+    await assert.rejects(session(old(9) + `select from public.set_syllabus_progress('${id(1, 9)}',null,'${id(2, 9, 1)}','red',99);`), /Version conflict/);
+    assert.deepEqual(await achieved(9), { 'outcomes:1': first });
+  });
+});
+
+students('a change to the syllabus is not a study save', range(1, 4).map(n => create(n, { outcomes: 10 })).join('') + chapter(1, 1, 2) + chapter(2, 1, 2), async t => {
+  const own = out => { const saves = new Set(times(out)); return Object.entries(JSON.parse(times(out, 'summary').at(-1)).milestones).filter(([, at]) => saves.has(at)).map(([code]) => code); };
+  await t.test('deleting the last open outcomes completes the chapter and the subject at that time', async () => {
+    const out = await session(as(1) + rate(1, 1) + range(2, 10).map(item => removeOutcome(1, item)).join('') + summary);
+    const { milestones } = JSON.parse(times(out, 'summary')[0]), removed = times(out, 'removed');
+    assert.deepEqual(milestones, { 'outcomes:1': times(out)[0], ['chapter:' + id(4, 1)]: removed[0], ['subject:' + id(1, 1)]: removed[8] });
+    assert.deepEqual(own(out), ['outcomes:1']);
+  });
+  await t.test('moving the open outcome out of the chapter', async () => {
+    const out = await session(as(2) + rate(2, 1) + `select from public.update_custom_syllabus_node_if_version('${id(2, 2, 2)}',${versionOf('custom_syllabus_nodes', id(2, 2, 2))},null,'learning_outcome',null,'Moved',null,0) \\g /dev/null\n` + summary);
+    assert.ok(JSON.parse(times(out, 'summary')[0]).milestones['chapter:' + id(4, 2)]);
+    assert.deepEqual(own(out), ['outcomes:1']);
+  });
+  await t.test('restoring an archived subject', async () => {
+    const second = id(1, 3, 9), extra = item => id(2, 3, 100 + item);
+    await session(`insert into public.user_subjects(id,user_id,catalogue_subject_id) select '${second}','${student(3)}',id from public.catalogue_subjects offset 1 limit 1;
+      insert into public.custom_syllabus_nodes(id,user_id,user_subject_id,node_type,title) values ('${extra(1)}','${student(3)}','${second}','learning_outcome','x'),('${extra(2)}','${student(3)}','${second}','learning_outcome','x');`);
+    const out = await session(as(3) + range(1, 9).map(item => rate(3, item)).join('') + archive(3, true)
+      + rate(3, 1).replace(id(1, 3), second).replace(id(2, 3, 1), extra(1)) + archive(3, false) + summary);
+    const { milestones } = JSON.parse(times(out, 'summary')[0]);
+    assert.ok(milestones['outcomes:10'] && !milestones['subject:' + second]);
+    assert.deepEqual(own(out), ['outcomes:1'], 'the goal of ten was reached by the restored subject');
+  });
+});
+
+students('two saves that reach a goal together', range(1, 2).map(n => create(n, { outcomes: 10 })).join('') + chapter(1, 9, 10) + chapter(2, 9, 10), async t => {
+  for (const [n, end] of [[1, 'commit'], [2, 'rollback']]) {
+    await t.test(`the first one ends with a ${end}, then a rating is reversed`, async () => {
+      const before = times(await session(old(n) + range(1, 8).map(item => rate(n, item)).join('')));
+      const both = await Promise.all([
+        session(old(n) + 'begin;\n' + rate(n, 9) + when(rated(n, 10), 'The second save waited for the first.') + end + ';'),
+        session(old(n) + when(waiting('The second save waited'), 'The first save did not start.') + rate(n, 10)),
+      ]);
+      await session(old(n) + change(n, 10, 'red'));
+      const last = both.flatMap(out => times(out)).sort().at(-1);
+      assert.deepEqual(await achieved(n), end === 'rollback' ? { 'outcomes:1': before[0] }
+        : { 'outcomes:1': before[0], 'outcomes:10': last, ['chapter:' + id(4, n)]: last, ['subject:' + id(1, n)]: last });
+    });
+  }
+});
+
+students('trouble with recording never stops the work', range(1, 4).map(n => create(n)).join(''), async t => {
+  // The table of achievements is locked as a whole until the work is done.
+  const locked = async (n, work, done, options) => (await Promise.all([
+    session(as(n) + lockMilestones + when(done, 'The work waited for the lock to end.') + 'commit;'),
+    session(as(n) + milestonesLocked + timed(work), options),
+  ]))[1];
+  await t.test('a save that earns something does not touch achievements', async () => {
+    const out = await locked(1, rate(1, 1), rated(1, 1));
+    t.diagnostic(`the save took ${took(out)} ms`);
+    assert.deepEqual(Object.keys(await achieved(1)), ['outcomes:1']);
+  });
+  await t.test('a reversal goes through, and what is still true is recorded later', async () => {
+    await session(old(2) + rate(2, 1) + rate(2, 2));
+    const red = `exists (select from public.user_syllabus_progress where custom_syllabus_node_id = '${id(2, 2, 2)}' and confidence_status = 'red')`;
+    const out = await locked(2, change(2, 2, 'red'), red, { warnings: true });
+    t.diagnostic(`the reversal took ${took(out)} ms`);
+    assert.ok(took(out) < 5_000);
+    // The known limit: the subject was complete, nobody had asked, and this one attempt to record it failed.
+    assert.deepEqual(Object.keys(await achieved(2)), ['outcomes:1']);
+  });
+  await t.test('two changes that need each other’s rows: neither is refused', async () => {
+    // The reversal holds the rating and then wants to record. The deletion has recorded and then wants the rating.
+    // PostgreSQL would end one of the two after a second. Recording has to give up before that.
+    await session(old(3) + rate(3, 1) + rate(3, 2));
+    const sql = `select from public.soft_delete_user_subject('${id(1, 3)}',${versionOf('user_subjects', id(1, 3))}) \\g /dev/null\n`;
+    const [, second] = await Promise.all([
+      session(old(3) + `reset role; begin; select from public.user_syllabus_progress where custom_syllabus_node_id = '${id(2, 3, 2)}' for update \\g /dev/null\n` + when("exists (select from pg_stat_activity where wait_event_type = 'Lock' and query like '%soft_delete_user_subject%' and pid <> pg_backend_pid())", 'Nobody waited.') + quiet(change(3, 2, 'red')) + 'commit;', { warnings: true }),
+      session(old(3) + when(waiting('Nobody waited'), 'The reversal did not start.') + timed(sql), { warnings: true }),
+    ]);
+    t.diagnostic(`the deletion took ${took(second)} ms`);
+    assert.deepEqual(Object.keys(await achieved(3)).sort(), ['outcomes:1', 'subject:' + id(1, 3)]);
+  });
+});
+
+students('the time of a paper is the server’s', create(1), async t => {
+  await t.test('whatever the client sends, and its own date stays', async () => {
+    const out = await session('select \'start \'||(to_json(now())#>>\'{}\');\n' + old(1) + paper(1, 1, ',created_at,attempt_date', ",'2001-01-01','2024-05-06'") + paper(1, 2, ',created_at', ",'2099-01-01'") + 'select \'end \'||(to_json(clock_timestamp())#>>\'{}\');');
+    const saves = times(out);
+    assert.ok(times(out, 'start')[0] < saves[0] && saves[0] < saves[1] && saves[1] < times(out, 'end')[0], out);
+    assert.deepEqual(await achieved(1), { 'papers:1': saves[0] });
+    assert.equal(await session(`select attempt_date from public.paper_attempts where id = '${id(5, 1, 1)}'`), '2024-05-06');
+  });
+  await t.test('a restored backup keeps its times', async () => {
+    assert.match(await session(paper(1, 3, ',created_at', ",'2025-01-01 00:00:00+00'")), /^saved 2025-01-01/);
+  });
+});

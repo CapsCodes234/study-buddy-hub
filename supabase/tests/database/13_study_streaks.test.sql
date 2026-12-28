@@ -67,11 +67,14 @@ create function public.t_paper(op uuid default gen_random_uuid()) returns void l
 create function public.t_admin(command text) returns void language plpgsql security definer as $$ begin execute command; end $$;
 
 -- One test is one transaction, so every save in it has the same time. This lets a minute pass for what is stored.
+-- It works without a student, as maintenance does. Otherwise it would record achievements while it moves their times.
 create function public.t_later() returns void language sql security definer as $$
+  select set_config('t.student',current_setting('request.jwt.claim.sub',true),true), set_config('request.jwt.claim.sub','',true);
   update public.activity_events set occurred_at=occurred_at-interval '1 minute' where user_id='00000000-0000-4000-9000-000000000001';
   update public.user_milestones set achieved_at=achieved_at-interval '1 minute' where user_id='00000000-0000-4000-9000-000000000001';
   update public.user_syllabus_progress set last_reviewed_at=last_reviewed_at-interval '1 minute' where user_id='00000000-0000-4000-9000-000000000001';
-  update public.paper_attempts set created_at=created_at-interval '1 minute' where user_id='00000000-0000-4000-9000-000000000001' $$;
+  update public.paper_attempts set created_at=created_at-interval '1 minute' where user_id='00000000-0000-4000-9000-000000000001';
+  select set_config('request.jwt.claim.sub',current_setting('t.student'),true) $$;
 -- What the app would celebrate for the save that was just made: the achievements that carry its time.
 create function public.t_new() returns text language sql as $$
   select coalesce(string_agg(key,' ' order by key),'') from jsonb_each_text(public.study_summary()->'milestones') where value::timestamptz=now() $$;
@@ -91,9 +94,11 @@ select ok(not has_function_privilege('anon','public.study_summary()','execute')
 select ok(has_function_privilege('authenticated','public.study_summary()','execute'),'students can');
 select ok(not has_function_privilege('authenticated','private.study_date(timestamptz)','execute')
   and not has_function_privilege('authenticated','private.record_study_day()','execute')
+  and not has_function_privilege('authenticated','private.keep_milestones()','execute')
+  and not has_function_privilege('authenticated','private.stamp_paper()','execute')
   and not has_function_privilege('authenticated','private.reached_milestones(uuid)','execute'),'the rest stays internal');
 select is((select count(*)::int from pg_proc where pronamespace in ('private'::regnamespace,'public'::regnamespace)
-  and proname in ('study_date','record_study_day','reached_milestones','study_summary') and proconfig @> array['search_path=""']),5,'every function has an empty search path');
+  and proname in ('study_date','record_study_day','reached_milestones','keep_milestones','stamp_paper','study_summary') and proconfig @> array['search_path=""']),7,'every function has an empty search path');
 select is((select string_agg(oid::regprocedure::text,' ') from pg_proc where pronamespace='public'::regnamespace and proname ~ 'study_summary|milestones'),
   'study_summary()','the app has one function, and it takes nothing that could be wrong');
 

@@ -1,6 +1,6 @@
 # Study streaks: database design
 
-This page was written before the migration and revised after two independent reviews. It covers `20261228131500_study_streaks.sql`, the only database change in v1.2.6. The rules for students are in [MOTIVATION.md](../../MOTIVATION.md).
+This page was written before the migration and revised after three independent reviews. It covers `20261228131500_study_streaks.sql`, the only database change in v1.2.6. The rules for students are in [MOTIVATION.md](../../MOTIVATION.md).
 
 ## What was there
 
@@ -21,6 +21,8 @@ Study work is saved in three ways: ratings through `set_syllabus_progress`, mark
 | Function `private.study_date(moment)` | The one place that turns a server time into the student's date |
 | Function `private.record_study_day()` and four `after` triggers | Adds the day in the same transaction as the saved work, and does nothing else |
 | Function `private.reached_milestones(account)` | Works out from the stored records what has been achieved, and by which save |
+| Function `private.keep_milestones()` and six triggers | Records what has been reached before a change can take it away, see [below](#before-something-changes) |
+| Function `private.stamp_paper()` and a `before insert` trigger | A student's new paper gets the server's time in `created_at`, whatever the request says |
 | Function `study_summary()` | Records new achievements, then returns the streaks, the last days and all achievements. A thin public function that calls a private one |
 
 No table, policy, existing function or table permission changes. No row is changed or added when the migration runs.
@@ -40,7 +42,7 @@ Triggers were chosen over changes to the three write paths because papers have n
 
 Two kinds of save are left out. Imports of an earlier backup give every record an operation ID that is a version 8 UUID, while the app's own saves use random version 4 IDs. Changes made without the student's own sign-in, such as administration or a restore, have no `auth.uid()`.
 
-A problem never blocks the study work. If the day can't be added, the save goes through and the database log gets a warning. The next study save on that date adds it.
+A problem never blocks the study work. If the day can't be added, the save goes through and the database log gets a warning. The next study save on that date adds it. If there is none, the day stays missing. So a study day isn't guaranteed for every save.
 
 ### Dates and time zones
 
@@ -74,6 +76,31 @@ Everything one save stores carries the same time, the start of its transaction. 
 
 `study_summary()` adds what is new and always returns the whole list. A row is never removed or repeated, and its time never changes.
 
+The times come from the server only. `set_syllabus_progress` and the study days set their own. Papers are inserted directly by the app, so a request could name any `created_at`. A trigger now replaces it for signed-in students. `attempt_date`, the date of the paper, stays as the student entered it. Existing papers are not changed, and neither are papers in a restored backup, which runs without a student. A time that a made-up request stored before the migration can't be recognised afterwards.
+
+### Before something changes
+
+The saved records are the evidence of an achievement. They hold it from the moment of the save, in the same transaction, whether or not a device ever asks. The first version of this design overlooked that a later change can destroy the evidence before anyone has asked. So the database records what has been reached right before such a change:
+
+| Change | Recorded before it | Recorded after it |
+| --- | --- | --- |
+| A confident rating is changed, saved again or removed | Yes | |
+| A paper is deleted | Yes | |
+| Outcomes or chapters are added | Yes | |
+| Outcomes or chapters are moved or deleted | Yes | Yes |
+| A subject is archived, restored or deleted | Yes | Yes |
+
+What is recorded before the change carries the times of the saves that earned it. What is new after it was completed by the change itself, for example by deleting the last open outcome of a chapter, and carries the time of the change. No study save has that time, so no device announces it as its own.
+
+- **Why not at each save.** Two saves at the same moment can't see each other. If together they complete a chapter, neither would record it without a lock for the account. Before a later change, both are stored and visible. Saves that add a rating, a paper or a task also stay as they were: they never touch the table of achievements.
+- **Older versions** never ask for a summary. Their changes are covered, because this happens in the database.
+- **A change that fails or is undone** takes its recording with it. The records are still there then, and so is the evidence.
+- **Overlapping changes.** If a goal is reached on one device in the same milliseconds in which another device reverses a rating it needs, the order decides. When the reversal counts as first, the goal was never reached.
+
+No lock for an account is needed. Recording can wait for another transaction that is adding the same achievement, or for a lock on the whole table. It gives up after half a second and the student's change goes through. PostgreSQL looks for deadlocks after a full second, so it never has to end a student's change because of this.
+
+**The remaining limit.** If recording fails, the achievement is lost only if all of this comes together: no device has asked since it was earned, the change takes its evidence away, and the table of achievements is locked for more than half a second or recording fails for another reason. The database log gets a warning. The alternative would be to refuse the student's change. After a failure where the evidence remains, the next change or summary records it. If only the recording after a change to the syllabus fails, a chapter it completed later carries the time of its last rating.
+
 The app remembers the times of the saves that this page has finished. An achievement with one of these times is news in this tab and gets a message. All others are known without one, whether they come from another device, an import or last month. So no device has to claim, collect or confirm anything. An answer that is lost, repeated or read by another device changes nothing: the next one says the same.
 
 A save is looked at once, by the first answer that was asked for after it. If that answer comes late, a streak that has ended since is not announced.
@@ -91,9 +118,9 @@ The first summary records what the student has already achieved, with the times 
 | Rule | How |
 | --- | --- |
 | No client writes | Clients still have no insert, update or delete on either table |
-| Own account only | Every function takes the account from `auth.uid()`. None accepts an account ID from outside. The trigger ignores a row whose owner isn't the signed-in student |
+| Own account only | Every function takes the account from `auth.uid()`. None accepts an account ID from outside. The triggers for study days ignore a row whose owner isn't the signed-in student |
 | Least privilege | Private functions that write run as their owner with an empty `search_path`. Everyone's execute right is withdrawn. `authenticated` gets the entry point, guests get nothing |
-| Input | None. The only thing a client can influence is the zone in the header, and with it the date by at most one day |
+| Input | None. A client can influence only the zone in the header, and with it the date by at most one day. It can't set the time of an achievement |
 
 ## Older app versions
 
@@ -101,17 +128,17 @@ v1.2.4 and v1.2.5 don't call the new function, and their saves work as before. v
 
 ## Cost
 
-Each account gets one small row a day. A save that counts takes about 1 to 2 ms longer. The app asks for the summary when it opens, after each save that can count as study, when the date or time zone of the device changes, and when the student returns after a while. While the summary fails, a visible page asks again once a minute.
+Each account gets one small row a day. A save that counts takes about 1 to 2 ms longer. Changes that can take an achievement away work out all achievements first, see [the measured times](VALIDATION.md#waiting). The app asks for the summary when it opens, after each save that can count as study, when the date or time zone of the device changes, and when the student returns after a while. While the summary fails, a visible page asks again once a minute.
 
 ## Applying it to production
 
 Only the owner does this, after approving the migration. Each step needs the one before it.
 
 1. Connect the drive with the second copy. Run `npm run backup -- create`, then `npm run backup -- verify` and enter the passphrase, then `npm run backup -- status`. Stop unless status names **this new file** as opened today, reports the second copy as intact and lists nothing to do. That an earlier backup was opened doesn't count.
-2. Check that the hosted gateway lets browsers send the new header. v1.2.6 sends it with study saves, so a refusal would stop the saves themselves. The answer must contain `x-time-zone`. Otherwise stop:
+2. Check that the hosted gateway lets browsers send the new header. v1.2.6 sends it with study saves, so a refusal would stop the saves themselves. All four lines must contain `x-time-zone`. Otherwise stop:
 
    ```powershell
-   (Invoke-WebRequest -UseBasicParsing -Method Options -Uri "https://rrvtqzjzzbidkrezqxbr.supabase.co/rest/v1/rpc/set_syllabus_progress" -Headers @{ Origin = "https://study-buddy-hub.vercel.app"; "Access-Control-Request-Method" = "POST"; "Access-Control-Request-Headers" = "x-time-zone" }).Headers["Access-Control-Allow-Headers"]
+   "rpc/set_syllabus_progress", "rpc/set_planner_completion", "paper_attempts", "rpc/study_summary" | ForEach-Object { "$_ : " + (Invoke-WebRequest -UseBasicParsing -Method Options -Uri "https://rrvtqzjzzbidkrezqxbr.supabase.co/rest/v1/$_" -Headers @{ Origin = "https://study-buddy-hub.vercel.app"; "Access-Control-Request-Method" = "POST"; "Access-Control-Request-Headers" = "x-time-zone" }).Headers["Access-Control-Allow-Headers"] }
    ```
 
 3. Check out the reviewed commit of v1.2.6. Look at what is waiting. The answer must name `20261228131500_study_streaks.sql` and nothing else:
@@ -120,13 +147,13 @@ Only the owner does this, after approving the migration. Each step needs the one
    npx.cmd supabase db push --dry-run
    ```
 
-4. Apply it and confirm when it asks. Never add `--include-seed`. If a table stays busy for 2 seconds, it stops with an error and changes nothing. Then go back to step 3:
+4. Apply it and confirm when it asks. Never add `--include-seed`. If a table stays busy for 1 second, it stops with an error and changes nothing. Then go back to step 3:
 
    ```powershell
    npx.cmd supabase db push
    ```
 
-5. Check with a read-only query that there are 23 migrations, four new triggers and no unexpected change in policies or records.
+5. Check with a read-only query that there are 23 migrations, 11 new triggers and no unexpected change in policies or records.
 6. Merge v1.2.6. Students get it through "Update now", as always.
 7. Make a new backup. A backup can only be restored to a project with the same migrations.
 
@@ -136,7 +163,7 @@ Students can keep working during all of this. Between steps 4 and 6 their study 
 
 [undo-study-streaks.sql](../../../supabase/ops/undo-study-streaks.sql) removes the triggers and functions in one transaction. Run the whole file in the project's SQL editor. The app goes back to the behaviour of v1.2.5 by itself. The recorded days and achievements stay, together with the column and the index, which are harmless.
 
-While the script waits for a busy table, saves to it wait too. It therefore gives up after 2 seconds for each of the three tables and changes nothing. Run it again then. Running it twice changes nothing more.
+While the script waits for a busy table, saves to it wait too. It therefore gives up after 1 second for each of the five tables and changes nothing. Run it again then. Running it twice changes nothing more.
 
 ## Bringing it back
 

@@ -2,8 +2,8 @@
 -- Adds one column, one index, functions and triggers. It changes no existing row, policy or table permission.
 -- It can run again: after supabase/ops/undo-study-streaks.sql, a copy with a new date brings everything back.
 -- Design: docs/releases/v1.2.6/MIGRATION.md
--- Saves wait while this waits for a busy table. 2 seconds for each of the four tables stay within their own limit of 8.
-set lock_timeout = '2s';
+-- Saves wait while this waits for a busy table. 1 second for each of the six tables stays within their own limit of 8.
+set lock_timeout = '1s';
 
 alter table public.activity_events add column if not exists study_date date;
 alter table public.activity_events
@@ -34,7 +34,7 @@ end;
 $$;
 
 -- Adds the day of a save that counts as study. That is all that happens inside the student's save: achievements are
--- worked out later, from what is stored. The time limit is for a table that is locked as a whole.
+-- worked out later, from what is stored, at the latest before that changes. The time limit is for a table that is locked as a whole.
 create or replace function private.record_study_day()
 returns trigger language plpgsql security definer set search_path = '' set lock_timeout = '1s'
 as $$
@@ -128,6 +128,73 @@ as $$
   union all select 'subject:' || subject, max(at) from outcomes group by subject having bool_and(at is not null)
 $$;
 
+-- Whatever takes away or adds what achievements are worked out from, first records what the student has reached. So a rating
+-- can be reversed, a paper deleted or a subject archived without losing an achievement that no device has asked for yet.
+-- A change to the syllabus or to a subject also records what it completed itself, with its own time. Otherwise the next
+-- summary would credit an earlier study save with it.
+create or replace function private.keep_milestones()
+returns trigger language plpgsql security definer set search_path = ''
+-- Shorter than the second after which PostgreSQL looks for deadlocks. So this gives up first, and no work is refused.
+set lock_timeout = '500ms'
+as $$
+declare
+  owner_id uuid := (select auth.uid());
+begin
+  if owner_id is null then return new; end if;
+  -- Together with its subject or outcome a record goes last. What it earned has been recorded by then.
+  if tg_level = 'ROW' then
+    if not exists (select from public.user_subjects where id = old.user_subject_id and deleted_at is null) then return new; end if;
+    if tg_table_name = 'user_syllabus_progress' then
+      if exists (select from public.custom_syllabus_nodes
+        where id = old.custom_syllabus_node_id and deleted_at is not null) then return new; end if;
+    end if;
+  end if;
+  insert into public.user_milestones (user_id, milestone_code, achieved_at)
+  select owner_id, code, case tg_when when 'AFTER' then now() else at end
+  from private.reached_milestones(owner_id) order by code
+  on conflict (user_id, milestone_code) do nothing;
+  return new;
+exception when others then
+  raise warning 'Achievements not recorded: % %', sqlstate, sqlerrm;
+  return new;
+end;
+$$;
+
+drop trigger if exists progress_keep_milestones on public.user_syllabus_progress;
+create trigger progress_keep_milestones before update on public.user_syllabus_progress
+  for each row when (old.confidence_status = 'green' and old.deleted_at is null)
+  execute function private.keep_milestones();
+drop trigger if exists attempts_keep_milestones on public.paper_attempts;
+create trigger attempts_keep_milestones before update of deleted_at on public.paper_attempts
+  for each row when (old.deleted_at is null and new.deleted_at is not null)
+  execute function private.keep_milestones();
+drop trigger if exists nodes_keep_milestones on public.custom_syllabus_nodes;
+create trigger nodes_keep_milestones before insert or update of deleted_at, parent_id, node_type on public.custom_syllabus_nodes
+  for each statement execute function private.keep_milestones();
+drop trigger if exists nodes_keep_completed on public.custom_syllabus_nodes;
+create trigger nodes_keep_completed after update of deleted_at, parent_id, node_type on public.custom_syllabus_nodes
+  for each statement execute function private.keep_milestones();
+drop trigger if exists subjects_keep_milestones on public.user_subjects;
+create trigger subjects_keep_milestones before update of deleted_at, is_archived on public.user_subjects
+  for each statement execute function private.keep_milestones();
+drop trigger if exists subjects_keep_completed on public.user_subjects;
+create trigger subjects_keep_completed after update of deleted_at, is_archived on public.user_subjects
+  for each statement execute function private.keep_milestones();
+
+-- A student may insert papers directly, so the time of the save must not come from the request. The date of the paper is
+-- another column and stays the student's. A restored backup, which runs without a student, keeps its times.
+create or replace function private.stamp_paper()
+returns trigger language plpgsql security invoker set search_path = ''
+as $$
+begin
+  if (select auth.uid()) is not null then new.created_at := now(); end if;
+  return new;
+end;
+$$;
+drop trigger if exists attempts_stamp_paper on public.paper_attempts;
+create trigger attempts_stamp_paper before insert on public.paper_attempts
+  for each row execute function private.stamp_paper();
+
 -- Records what has been reached, then returns the streaks, the last days and all achievements. Nothing here can be used
 -- up: an answer that is lost, repeated or read by another device changes nothing. If it fails, the next call makes up for it.
 create or replace function private.study_summary()
@@ -169,7 +236,7 @@ language sql security invoker set search_path = ''
 return private.study_summary();
 
 revoke all on function private.study_date, private.record_study_day, private.reached_milestones,
-  private.study_summary, public.study_summary from public, anon, authenticated;
+  private.keep_milestones, private.stamp_paper, private.study_summary, public.study_summary from public, anon, authenticated;
 grant execute on function private.study_summary, public.study_summary to authenticated;
 
 reset lock_timeout;
