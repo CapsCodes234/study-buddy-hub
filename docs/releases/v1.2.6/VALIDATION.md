@@ -74,7 +74,7 @@ The two corrections of operation are unchanged: `backup status` judges only the 
 
 ## Waiting
 
-Measured in three runs on the local database, with real connections that were held open on purpose. These are observations on one computer, not guarantees.
+Measured in several runs on the local database, with real connections that were held open on purpose. These are observations on one computer, not guarantees.
 
 | While a save runs | The save took | Result |
 | --- | --- | --- |
@@ -82,7 +82,9 @@ Measured in three runs on the local database, with real connections that were he
 | Another device is recording achievements | 11 to 13 ms | The day is kept |
 | The whole table of study days is locked | 1,010 to 1,020 ms | The save is stored without its day. The next save on that date adds it |
 
-Ten connections at once stored 200 ratings, 8 papers and 8 tasks of one student. They made one study day, and every achievement was stored once. In two of the three runs one of the nine achievements stayed without a message. That happens when a save on one device starts before a save on another and ends after it, and the achievement needs both. The other device has already looked by then.
+Ten connections at once stored 200 ratings, 8 papers and 8 tasks of one student. They made one study day, and every achievement was stored once. In about half of the runs one of the nine achievements stayed without a message, and once two did. That happens when a save on one device starts before a save on another and ends after it, and the achievement needs both. The other device has already looked by then.
+
+The time of a save is exact to the microsecond. Two devices that save in the same one can't be told apart, so both show the message. This happened in about a third of the runs, because the connections of the test run in step on one computer. With eight devices made to finish a task at the same moment, it happened to 4 of 90 made-up students. For the other 86, one device showed it.
 
 For a student with five years of daily study and 1,500 outcomes, a summary took 12 to 23 ms. A save took 1 to 2 ms longer than without the triggers.
 
@@ -94,10 +96,14 @@ The rehearsal used a made-up student with a streak of seven days. A busy table s
 
 36 faults were put into the migration and 38 into the app, at least one for each finding that concerns them. The tests catch all of them. One got through at first. With it, a chapter would have been announced late, when its last open outcome was deleted after another save. It has a test now.
 
+The test with several devices was tried against four more: the unique index of the reviewed version, a lock for each account, no time limit for a locked table, and every device being told that its own save earned the achievement. It catches all four.
+
 ## Changed tests
 
 - **Tests for "no message" were too easy.** They kept trying until a message had disappeared, so they could pass although one had been shown. Now they look once, after a moment. With this stricter check they still pass.
 - **The database test for streaks was rewritten,** because most of the functions it tested are gone. Checks for the starting point, for handing out messages and for device IDs went with them. The rules for study days, dates and achievements are still tested, and the isolation test is stricter than before.
+- **The test with several devices had a mistake of its own,** and CI found it after the push. To see whether another session had begun, the test read a list that Postgres doesn't renew within a transaction. If it looked too early, it waited in vain and failed. On my computer it had always looked late enough. Now it looks again each time, and it passes whichever session begins first.
+- **The same test claimed that no message ever appears on two devices.** It allows that now for two saves in the same microsecond, and for nothing else.
 - **A second row for one date is allowed now.** The tests require that the date counts once.
 - **After travelling west** the squares and counts must end today. The earlier test wanted the later date among them.
 - **A server without the functions is asked once after each study save.** Earlier the app stopped asking.

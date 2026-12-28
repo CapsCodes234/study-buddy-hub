@@ -78,7 +78,7 @@ The app remembers the times of the saves that this page has finished. An achieve
 
 A save is looked at once, by the first answer that was asked for after it. If that answer comes late, a streak that has ended since is not announced.
 
-If a page is closed or reloaded before the message appears, that message is lost but the achievement stays. The same can happen if two devices save at the same moment and an achievement needs both saves.
+If a page is closed or reloaded before the message appears, that message is lost but the achievement stays. The same can happen if two devices save at the same moment and an achievement needs both saves. If their saves begin in the very same microsecond, nothing tells them apart, and both devices show the message.
 
 ### Existing students
 
