@@ -16,7 +16,7 @@ Every pull request runs these in [GitHub Actions](../.github/workflows/ci.yml). 
 | Database rules, on a new local database | `npx supabase test db --local` |
 | Reminders with several workers at once, on the same database | `node supabase/tests/reminder-race.mjs supabase_db_study-buddy-hub` |
 | Study streaks with several devices at once, on the same database | `node supabase/tests/streak-race.mjs supabase_db_study-buddy-hub` |
-| Achievements when devices save in every order, also at random, on the same database | `node supabase/tests/achievement-order.mjs supabase_db_study-buddy-hub` |
+| Study days and achievements when devices save in every order, also at random, on the same database | `node supabase/tests/achievement-order.mjs supabase_db_study-buddy-hub` |
 
 These don't run in CI. Run them before a release and record the result.
 
@@ -25,6 +25,7 @@ These don't run in CI. Run them before a release and record the result.
 | Full audit with development packages: `npm audit` | A problem in a build tool shouldn't block an urgent fix. Review it each release |
 | Deployed files with made-up records: `SBH_SMOKE_SITE=<address> npm run test:smoke` | Run it on the exact preview and again on production. It creates no account and never contacts the hosted database |
 | Hosted journeys with real sign-in: `npm run test:e2e` against a preview or production | They create marked accounts, read the project's admin key and must confirm the cleanup. The owner approves each use |
+| Signed-in saves with the new header `x-time-zone` on the hosted project, once before v1.2.6 is merged. See [step 6](releases/v1.2.6/MIGRATION.md#applying-it-to-production) | It creates a made-up account there, so the owner approves it separately. An answer to an OPTIONS request doesn't replace it |
 | Real reminder delivery | Needs a real browser profile, the push service and the scheduler |
 | Update from the previous release: `node scripts/check-pwa-update.mjs <previous build> <new build>` | Needs a build of the previous release |
 | Restore rehearsal | See [backup and recovery](BACKUP_AND_RECOVERY.md#rehearsal-with-made-up-records) |
@@ -35,7 +36,7 @@ The [local QA setup](qa/V1_OPERATIONS.md) still applies.
 ## Release
 
 1. Work on a branch and open a pull request. Wait for CI, then try the exact preview.
-2. Check the [backup status](BACKUP_AND_RECOVERY.md#routine). A release with a database migration needs a new backup first, an additive design and the owner's approval. If it changes records and then alters their table, it has to [finish the waiting triggers](releases/v1.2.6/MIGRATION.md#for-later-migrations) in between.
+2. Check the [backup status](BACKUP_AND_RECOVERY.md#routine). A release with a database migration needs a new backup first, an additive design and the owner's approval. For v1.2.6 follow [its steps](releases/v1.2.6/MIGRATION.md#applying-it-to-production), which include a signed-in check with an approval of its own. If it changes records and then alters their table, it has to [finish the waiting triggers](releases/v1.2.6/MIGRATION.md#for-later-migrations) in between.
 3. Merge normally. Confirm that main CI passed and that production serves that commit.
 4. Repeat the affected workflows on production, remove the test accounts and compare the data totals.
 5. Tag that exact commit and publish the release. Never move a tag.

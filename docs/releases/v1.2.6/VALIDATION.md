@@ -2,16 +2,16 @@
 
 Checked on 28 and 29 December 2026, on a Windows computer with Node 24 and Edge, using made-up records only. The migration ran on an isolated local database and in CI, never on the hosted project. No hosted account was created and no hosted record was read or changed.
 
-Four independent reviews found defects: eight in the first version (`5650a92`), eleven in the second (`0c71b65`), three in the third (`04c3ce2`) and three in the fourth (`864e412`). All were reproduced on the reviewed version, and all have permanent tests. Twice the design itself was the cause, so that part was replaced instead of patched: [messages](#what-was-simplified) after the second review and the [recording of achievements](#fourth-review) after the fourth.
+Five independent reviews found defects: eight in the first version (`5650a92`), eleven in the second (`0c71b65`), three in the third (`04c3ce2`), three in the fourth (`864e412`) and one in the fifth (`f48ab7e`), together with a gap in the tests that had hidden it. All were reproduced on the reviewed version, and all have permanent tests. Twice the design itself was the cause, so that part was replaced instead of patched: [messages](#what-was-simplified) after the second review and the [recording of achievements](#fourth-review) after the fourth. The [fifth](#fifth-review) kept that design and extended it to study days.
 
 | Check | Result |
 | --- | --- |
 | Types and lint | No type errors. No lint errors and 5 known warnings |
 | Unit tests | 344 of 344 |
 | [Browser suite](../../OPERATIONS.md#which-checks-run-where) on the production build | 149 of 149, one of them only when repeated: its browser had not closed in time on the overloaded computer. Alone, that test passed 10 of 10 times |
-| Database rules | 338 of 338. The database lint found nothing |
+| Database rules | 344 of 344. The database lint found nothing |
 | Several devices at the same moment | 39 of 39, see [waiting](#waiting) |
-| [Achievements when devices save in every order](#every-order) | 115 of 115 fixed cases, and 48 random runs that agree with a model |
+| [Study days and achievements when devices save in every order](#every-order) | 265 of 265 fixed cases. 32 longer and 1,080 shorter random runs agree with an independent model |
 | Subject catalogue, backup tool, runtime package audit | Passed, no known vulnerabilities |
 | The app in a browser with the real database functions | 8 of 8: ratings, a task and a paper, lost answers, two writing devices in both orders, two time zones there and back, and late answers after a change of account |
 | v1.2.4 and v1.2.5 with the changed database | Both work as before. They send no time zone, so their ratings count as study in UTC. What they reach is recorded, and it stays when they reverse the rating |
@@ -23,11 +23,45 @@ Four independent reviews found defects: eight in the first version (`5650a92`), 
 | Update of an installed v1.2.5, on local copies | Worked. All 51 stored files came from the new build |
 | Size compared with v1.2.5 | 3.1 KB more to download, compressed |
 
-Everything that uses the database was repeated on the final version of the migration. The browser suite and the update tests work with made-up answers instead of a database. They were run again for the new design. The app itself has not changed since the corrections of the second review, and its build is the same byte for byte.
+Everything that uses the database was repeated on the final version of the migration. The app itself has not changed since the corrections of the second review, and its build is the same byte for byte. So the browser suite and the update tests, which work with made-up answers instead of a database, were not repeated on this computer after the fifth review. Their results are those of `f48ab7e`.
+
+## Fifth review
+
+With `f48ab7e` a save decided whether it was study while it wrote the work, and only then took its turn. If another device changed the same subject or outcome in between and was saved first, that answer was out of date. The achievements, worked out later under the lock, followed the real order. So the two could contradict each other.
+
+This was replayed on a local PostgreSQL database in 56 overlaps: a changed rating, a first rating, a paper or a task on one device, a change of the same subject or outcome on the other, both ways round, and also with one of the two undone. The student had studied for six days, and the save was the last open outcome where there was one. In each case both had finished their work before either was saved.
+
+| Meanwhile, and saved before the study | `f48ab7e` | Now |
+| --- | --- | --- |
+| The subject is archived | The day and the streak of seven were recorded, although the work didn't count any more | Neither. No achievement either |
+| The subject is deleted | The same | The same |
+| The outcome is turned into a chapter | The same | The same |
+| The subject is restored | Ten outcomes, chapter and subject were recorded, but not the day and the streak | All of it, with the time of the study save |
+| Anything that is undone, or saved after the study | Right | Right |
+
+12 of the 56 overlaps were wrong. All 56 are right now. A changed rating and a finished task can't overlap with the deletion of their subject in this way, because both need the same record. PostgreSQL then lets one wait for the other.
+
+The cause was the same for ratings, papers and tasks: the state of the subject and the outcome was looked at too early. Now the triggers look at the change alone, and everything else is decided [at the last step](MIGRATION.md#how-study-days-and-achievements-are-recorded).
+
+### Why the tests had missed it
+
+- **The model took the recorded study days as given.** It worked out achievements from them, so a wrong day looked right. Now the days are only compared. The model sees the committed changes in their real order, with the server's time and the time zone of the request. From these it works out which saves were study, their dates in JavaScript's own calendar, the current and the best streak, the last 7 and 30 days, all achievements, and which save reached each.
+- **The cases with an archived subject used another one.** There are 144 cases now in which the same subject or outcome changes, and random runs in which this happens all the time.
+- **The deletion of an account recorded nothing new.** The test reversed the only confident rating. Now a new study day and a new achievement want to be recorded while the deletion is waiting. The test checks that the save really waits for the account, the exact warnings, the saved work, and that nothing is left when the account is gone.
+
+The same 275 cases were run with `f48ab7e`, and 50 fail. 35 of them show the reported defect. In one more, a save that had wrongly been left out never waited for its turn, although its result was right. The other 14 want what is new: a date is stored only once and credited to the first save (6), days and achievements fail independently of each other (4), a new day and a new achievement meet the deletion of the account (3), and a task that is finished and reopened in one step is no study (1).
+
+In 280 short random rounds, one device studies, another one archives, restores or deletes the same subject, and a third does anything. `f48ab7e` had 37 rounds with a study day too many or missing, 3 with an achievement of another time, and 12 in which only another save was credited with the day. The new version agreed with the model in all 280, and in 800 more.
+
+### Found by our own checks
+
+- **The revised tests hid a fault at first.** To write down the real order, their log used the lock of the account. So a change that had forgotten to take its turn still seemed to wait, and three of the [faults put in on purpose](#faults-put-in-on-purpose) went unnoticed. The log has a lock of its own now, and all three are caught.
+- **A table that only the study day needs could cost the achievements.** If something had locked it as a whole, the new version took that for a locked account and didn't try to record them. It now waits for the tables first.
+- **PostgreSQL can refuse to delete an account.** It looks for a deadlock once, one second after the deletion began to wait. If a save is waiting for the account at just that moment, the deletion ends with an error and has to be repeated. The save is stored with everything it reached. This was so with `f48ab7e` too, but only for a new achievement on a date that counted already. Students can't delete accounts in the app.
 
 ## Fourth review
 
-The reviewed version recorded achievements right before a change could take them away, or when a device asked. Both looked while other changes of the student could still be unfinished. Each finding was replayed step by step on a local PostgreSQL database, with a connection for each device and an order that the test sets. With `864e412`, six of these eight cases went wrong. All eight are right now.
+The reviewed version recorded achievements right before a change could take them away, or when a device asked. Both looked while other changes of the student could still be unfinished. Each finding was replayed step by step on a local PostgreSQL database, with a connection for each device and an order that the test sets. With `864e412`, six of these eight cases went wrong. All eight are right now. The times are from the check of `f48ab7e`.
 
 | Case | `864e412` | Now |
 | --- | --- | --- |
@@ -40,48 +74,55 @@ The reviewed version recorded achievements right before a change could take them
 | A subject is deleted, and another device reverses a rating in it | Both went through, after 595 and 526 ms | Both go through, after 40 and 6 ms |
 | A subject is deleted while the table of achievements is locked | Four attempts to record, 2.0 seconds | One attempt, 0.5 seconds |
 
-The [design page](MIGRATION.md#how-achievements-are-recorded) explains the new design, why its order is the real one, and which [other designs](MIGRATION.md#other-designs-that-were-tried) were tried.
+The [design page](MIGRATION.md#how-study-days-and-achievements-are-recorded) explains the new design, why its order is the real one, and which [other designs](MIGRATION.md#other-designs-that-were-tried) were tried.
 
 ### Defects of our own
 
-Three more turned up in our own checks. No review had mentioned them.
+Three more turned up in our own checks after the fourth review. No review had mentioned them.
 
 - **The migration could stop a student's work.** It took its tables one after the other, in the opposite order of a subject deletion. Replayed statement by statement, a student's deletion was refused after 1.0 second. The migration and the undo script now take all tables at once or none. In the same replay, both now go through in less than half a second.
-- **The calculation of the achievements could take seconds after a large import.** PostgreSQL looks at the size of its tables only now and then, and until then it plans for what they held before. With 3,000 outcomes in tables that it believed to be almost empty, it compared every outcome with every rating. One calculation took up to 7 seconds with `864e412`. At the last step of a save, no time limit would have ended it. The calculation can't be planned that way any more and took 10 to 40 ms in the same state. A permanent test wants such a save in less than half a second, and it fails with the old calculation.
+- **The calculation of the achievements could take seconds after a large import.** PostgreSQL looks at the size of its tables only now and then, and until then it plans for what they held before. With 3,000 outcomes in tables that it believed to be almost empty, it compared every outcome with every rating. One calculation took up to 7 seconds with `864e412`. At the last step of a save, no time limit would have ended it. The calculation now tells PostgreSQL to avoid that kind of plan, and it took 10 to 40 ms in the same state. That steers PostgreSQL, it doesn't forbid the plan. A permanent test wants such a save in less than half a second, also with other plans, and it fails with the old calculation. That is no upper limit for every import or for the hosted database.
 - **A failed recording gave its lock back too early.** This was in the first version of the new design (`cd7ec9e`), which no review has seen. The lock was taken in the part of the function that catches errors, and PostgreSQL gives back what such a part has locked when it fails. So the next change no longer waited for this one and could still count a rating that was being reversed. In the replay nine, eight and nine confident outcomes were saved, and the goal of ten was recorded. The lock now has a part of its own and stays until the change is visible. Two permanent tests fail with the earlier version.
 
 ### Every order
 
-- **Fixed cases.** Two changes are put into every order in which they can start and be saved: a rating and a reversal, the last two outcomes, papers or days, two deletions or moves, a study save and a change of the syllabus, an import, and a subject that is archived, restored or deleted. Other cases undo, cancel, refuse or repeat a change, delete the whole account, lock the table of achievements, use two accounts, or start from the records of an existing student. One device sends no time zone, like the older versions.
-- **What takes part.** 15 kinds of changes have to wait for the last step of another one. 7 kinds don't.
-- **Random runs.** Five devices make 40 changes each in a random order, and some are undone. A trigger that exists only in the test writes down the order in which the changes were really saved. A simple model replays them one by one and works out which achievements must exist, and with which times. The database agreed in all 48 runs. Meanwhile another connection checked again and again that no goal was true in the saved records and missing in the list.
+- **Fixed cases.** Two changes are put into every order in which they can start and be saved: a study save and a change of the same subject or outcome, a rating and a reversal, the last two outcomes, papers or days, two deletions or moves, an import, and a subject that is archived, restored or deleted while the student studies another one. Other cases undo, cancel, refuse or repeat a change, save across midnight, delete the whole account, lock the table of study days, of achievements or of the planner, use two accounts, or start from the records of an existing student. One device sends no time zone, like the older versions.
+- **What takes part.** 15 kinds of changes have to wait for the last step of another one. 8 kinds don't.
+- **Random runs.** Five devices make 40 changes each in a random order, and some are undone. In shorter rounds, three devices go through their steps in an order that the test draws. A trigger that exists only in the test writes down the order in which the changes were really saved, with a lock of its own. The model replays them one by one. The database agreed in all 32 longer runs and in all 1,080 shorter rounds. Meanwhile another connection checked again and again that no goal was true in the saved records and missing in the list.
 
 ## Cost of recording
 
-Measured on the local database without a network, for a very large workspace: 1,900 to 3,900 outcomes, 300 papers and five years of daily study. The three versions took turns for three rounds. Typical and longest time in milliseconds. These are observations on one computer, not guarantees.
+Measured on the local database without a network, for a very large workspace: 1,900 to 3,900 outcomes, 300 papers and five years of daily study. The three versions took turns for three rounds, once in the opposite order. Typical and longest time in milliseconds. These are observations on one computer, not guarantees.
 
-| Change | v1.2.5 | `864e412` | Now |
+| Change | v1.2.5 | `f48ab7e` | Now |
 | --- | --- | --- | --- |
-| Confident rating | 7 / 17 | 7 / 37 | 18 / 36 |
-| Reversal | 7 / 26 | 21 / 48 | 18 / 47 |
-| Other rating | 6 / 17 | 7 / 20 | 7 / 19 |
-| New paper | 7 / 10 | 8 / 29 | 19 / 34 |
-| Deleted paper | 9 / 14 | 27 / 84 | 22 / 62 |
-| New name for an outcome | 9 / 43 | 42 / 101 | 7 / 10 |
-| Moved outcome | 8 / 21 | 36 / 116 | 19 / 41 |
-| 200 new outcomes | 38 / 62 | 33 / 80 | 42 / 221 |
-| Archived or restored subject | 7 / 18 | 31 / 38 | 24 / 30 |
-| Deleted chapter with 25 outcomes | 12 / 218 | 41 / 70 | 33 / 68 |
-| Deleted subject with 1,250 outcomes | 143 / 180 | 254 / 452 | 186 / 238 |
-| Rating in another subject while that one is being deleted | 18 / 143 | 11 / 28 | 40 / 289 |
-| Three devices that save confident ratings without a pause | 9 / 46 | 9 / 41 | 80 / 159 |
-| Eight devices that do the same | 12 / 56 | 13 / 126 | 173 / 534 |
+| First study save of a date, not confident | 8 / 17 | 17 / 37 | 12 / 46 |
+| First study save of a date, confident | 7 / 11 | 17 / 38 | 22 / 66 |
+| Confident rating | 7 / 9 | 17 / 33 | 15 / 32 |
+| Reversal | 7 / 15 | 19 / 33 | 13 / 22 |
+| Other rating | 9 / 63 | 7 / 10 | 7 / 16 |
+| New paper | 7 / 10 | 19 / 67 | 13 / 59 |
+| Deleted paper | 6 / 11 | 19 / 115 | 13 / 39 |
+| New name for an outcome | 7 / 14 | 7 / 17 | 7 / 12 |
+| Moved outcome | 7 / 32 | 19 / 51 | 13 / 24 |
+| 200 new outcomes | 21 / 32 | 37 / 199 | 28 / 50 |
+| Archived or restored subject | 8 / 18 | 22 / 36 | 16 / 36 |
+| Deleted chapter with 25 outcomes | 15 / 29 | 28 / 53 | 23 / 39 |
+| Deleted subject with 1,250 outcomes | 135 / 415 | 203 / 297 | 175 / 250 |
+| Rating in another subject while that one is being deleted | 21 / 291 | 46 / 343 | 48 / 154 |
+| Three devices that save confident ratings without a pause | 9 / 74 | 66 / 143 | 52 / 210 |
+| Eight devices that do the same | 13 / 113 | 187 / 486 | 148 / 354 |
+| Eight devices at once with the first saves of a date | 14 / 29 | 104 / 472 | 31 / 174 |
 
-With 300 outcomes, 40 papers and 200 study days, a confident rating took 11 to 14 ms (v1.2.5: 7 to 9), a reversal 11 to 14 ms (6 to 8) and a new paper 12 to 16 ms (7 to 8). The longest was 37 ms (v1.2.5: 64).
+With 300 outcomes, 40 papers and 200 study days, a confident rating typically took 8 to 11 ms (v1.2.5: 6 to 8, `f48ab7e`: 10 to 12), a reversal 8 to 10 ms (6 to 9, 10 to 12) and a new paper 8 to 10 ms (6 to 7, 10 to 13). The longest was 27 ms (25, 40).
 
-Confident ratings and new papers cost more than with `864e412`, because they are recorded at once now. Reversals and most changes to the syllabus typically cost less. Only devices that save at the same moment have to wait for each other, and the app never sends two saves at once itself. The first save of a day took 37 to 41 ms (v1.2.5: 17 to 19), and the summary typically 28 ms. In all measurements and tests, no change of a student was refused because of achievements or streaks.
+Compared with `f48ab7e`, the first confident save of a date typically takes 5 ms longer. Its last step now decides about the day, adds it and works out the streaks in a part of its own. Nearly everything else takes as long as before or less. Compared with v1.2.5, a change that takes part typically takes 1 to 4 ms longer with 300 outcomes and 4 to 15 ms in the very large workspace, and the deletion of a very large subject 40 ms. Other changes show no clear difference.
 
-The migration took 0.3 to 0.6 seconds for 100 made-up students with 33,000 outcomes and chapters and 24,000 ratings, and up to 2.2 seconds while other tests were running. PostgreSQL had looked at the size of its tables before some of these runs and not before others. Each time it recorded exactly what their records show, more than 800 achievements.
+Devices that save at the same moment wait for each other. That is the price of the right order, and the app never sends two saves at once itself. The longest wait of eight devices that save without a pause was 0.4 seconds. The summary typically took 20 ms. In all measurements and tests, no change of a student was refused because of achievements or streaks.
+
+The migration recorded exactly what the records of 100 made-up students show, more than 800 achievements from 33,000 outcomes and chapters and 24,000 ratings. Five of six runs took 0.2 to 0.4 seconds and one 2.1. PostgreSQL knew the size of its tables in half of the runs. The slow one was among the others.
+
+None of this gives an upper limit for a complete import, for a request to the hosted database, or for every plan that PostgreSQL can choose.
 
 ## Third review
 
@@ -98,7 +139,7 @@ Achievements were only worked out when a device asked for the summary. Until the
 | The last open outcome is deleted or moved, or a subject restored | Credited to an earlier study save and announced | Recorded with the time of the change, not announced |
 | Two saves at the same moment reach ten outcomes, a chapter and a subject together, then a rating is reversed | All three lost | Kept. If one of the two saves is undone, nothing is recorded |
 | A save or a reversal is undone or refused | Nothing wrong recorded | The same |
-| The table of achievements is locked | Saves unaffected, but a reversal lost the achievement | Every change goes through after about half a second. What it reached is recorded later. If its evidence is gone by then, it is lost, see [the limits](MIGRATION.md#if-recording-fails) |
+| The table of achievements is locked | Saves unaffected, but a reversal lost the achievement | Every change goes through after about half a second, the first study save of a date after about one. What it reached is recorded later. If its evidence is gone by then, it is lost, see [the limits](MIGRATION.md#if-recording-fails) |
 | Two changes need each other's rows | Achievements lost | Both changes go through and the achievements are kept |
 | A request names its own time for a paper | Accepted | Replaced by the server's time. The date of the paper stays, and a restored backup keeps its times |
 
@@ -115,7 +156,7 @@ Achievements were only worked out when a device asked for the summary. Until the
 | 5. Two devices that both save | The one that asked first got the message for the other one's outcome | Each knows its own, whoever asks first |
 | 6. Back in a time zone whose answer was still kept | A save in Honolulu was dated for Kiritimati, a day later | The date where the save was made |
 | 7. The last 7 and 30 days | Ended with a later date recorded before travelling west | Always end today. The later date is mentioned in words |
-| 8. Two saves on the same date | The second one waited 3 seconds. When the first one was undone, the study day was lost | The second one doesn't wait (23 to 95 ms) and keeps its day, whether the first one is stored or undone |
+| 8. Two saves on the same date | The second one waited 3 seconds. When the first one was undone, the study day was lost | The second one waits only while the first one is at its last step, normally for milliseconds. It keeps its day, whether the first one is stored or undone |
 | 9. A save that ends after signing out | Its claim became part of the next visit, with a message | It goes with the visit in which it began |
 | 10. Inputs of the functions | A missing device ID used the message up. 100,000 codes were accepted | There are no inputs. The time zone header was tested empty, unreadable, unknown, invented and very long |
 | 11. The database isolation test | A step deleted the other account's records before they were compared | The other account keeps 45 days, 12 outcomes, 6 papers and its achievements during the whole test. Both accounts are compared in both directions |
@@ -129,10 +170,10 @@ These corrections are still in place, and their tests still pass.
 | 1. The first achievement was lost while the account's list started | Nothing has to start. The message appears when the first answer arrives |
 | 2. A device that looked on took the message | Looking on takes nothing, on devices and in tabs |
 | 3. Dates out of order missed their streak | Reached for all five lengths, in either order |
-| 4. A failed achievement removed the study day | The day is stored first, on its own. Achievements follow at the end of the save, and a failure there leaves the day alone |
+| 4. A failed achievement removed the study day | The day is stored in a part of its own, and a failure of the achievements leaves it alone. The other way round it is the same |
 | 5. An old summary stayed on screen | It is dropped, and another one is requested after every study save |
 | 6. "Today" meant different things after travelling west | All places use today's own date |
-| 7. Work on deleted or archived material counted | It doesn't |
+| 7. Work on deleted or archived material counted | It doesn't, also when it is archived or deleted at the same moment |
 | 8. Streaks of the last account stayed in memory | Removed at once. A late answer changes nothing |
 
 The two corrections of operation are unchanged: `backup status` judges only the newest backup by its own content, and the undo script gives up after a limited wait.
@@ -143,19 +184,21 @@ After the second review, the messages got a simpler design. The version before g
 
 Nothing is handed out any more. An achievement is stored with the time of the save that earned it, and a tab celebrates those with the time of one of its own saves. Everything else is reading, which can fail or repeat without consequences. The app has one function to call instead of two, and it takes no inputs. Its code for streaks and achievements went from 433 to 276 lines.
 
-The database part shrank as well, to 175 lines, and has grown again since: 301 lines with 7 functions and 12 triggers. That is the price for recording every achievement at the right moment. A lock for each account, dropped after the second review, came back after the fourth. It has another task now and another place: it puts the changes in order, as the last step of each. Messages don't depend on it.
+The database part shrank as well, to 175 lines, and has grown again since: 377 lines with 9 functions and 11 triggers. That is the price for recording every study day and achievement at the right moment. A lock for each account, dropped after the second review, came back after the fourth. It has another task now and another place: it puts the changes in order, as the last step of each. Messages don't depend on it.
 
 ## Waiting
 
-Measured in repeated runs on the local database, with real connections that were held open on purpose. These are observations, not guarantees.
+Measured in repeated runs on the local database, with real connections that were held open on purpose. These are observations, not guarantees. What the limits mean is explained in the [design](MIGRATION.md#waiting).
 
 | While a save runs | The save took | Result |
 | --- | --- | --- |
-| Another save on the same date is still open, then stored or undone | 23 to 95 ms | The day is kept either way |
-| The rating reversed while the subject is being deleted on another device | The deletion took 51 to 89 ms | Both are stored |
-| The whole table of achievements is locked | 508 to 534 ms | The change is stored. What it reached is recorded later |
-| The whole table of study days is locked | 1,517 to 1,520 ms | The save is stored without its day. The next study save on that date adds it. If there is none, the day stays missing |
-| Another device stops at its last step and stays there | 3,013 to 3,025 ms | The save is stored, and what it reached is recorded later. The app can't cause this, because nothing it does lies between that step and the end of a save |
+| Another save on the same date is at its last step | As long as that one still needs | One study day, stored once |
+| The whole table of achievements is locked | 508 to 545 ms. The first save of a date 1,009 to 1,014 ms, because it tries twice | The change is stored, and so is its study day. What it reached is recorded later |
+| The whole table of study days, or another table that only the day needs, is locked | 1,011 to 1,041 ms | The save is stored without its day, and its other achievements are recorded. The next study save on that date adds the day. If there is none, it stays missing |
+| Somebody is deleting the account | 509 to 540 ms if a day or an achievement is new, otherwise 6 to 21 ms | The save is stored. If the deletion is undone, the next save adds the day and a summary the achievements |
+| Another device stops at its last step and stays there | 3,027 to 3,063 ms | The save is stored with its study day, judged by what could be seen. What else it reached is recorded later |
+
+The last case was made on purpose by holding a device at that step. It can't be ruled out in ordinary use, because a long queue of changes, a busy server or a slow disk can take three seconds as well. In all measurements here the longest wait of a queue was far below that, see [the cost](#cost-of-recording). How often it happens in production isn't known.
 
 Ten connections at once stored 200 ratings, 8 papers and 8 tasks of one student. They made one study day. Every achievement was stored once, and one of the ten could announce it.
 
@@ -163,9 +206,9 @@ The time of a save is exact to the microsecond. Two devices that save in the sam
 
 ## Undo and recovery
 
-The rehearsal used a made-up student with a streak of seven days. While one table was busy, the undo gave up after 5.1 seconds. Nothing had changed, and the other tables could be used all the time. The undo then removed all 12 triggers and 7 functions. Days and achievements stayed the same to the letter, ratings were still saved, and a second undo changed nothing. While the feature was off, the student completed a subject.
+The rehearsal used a made-up student with a streak of seven days. While one table was busy, the undo gave up after 5.1 seconds. Nothing had changed, and the other tables could be used all the time. The undo then removed all 11 triggers and 9 functions. Days and achievements stayed the same to the letter, ratings were still saved, and a second undo changed nothing. While the feature was off, the student completed a subject.
 
-A copy of the migration brought back exactly the same functions, rules, columns and triggers. The subject was recorded with the time of its last rating. The streak of seven days was there again, the next day made it eight, and every achievement had kept its time. On a database without the feature, the migration and its copy ran one after the other with the same result.
+A copy of the migration brought back exactly the same functions, rules, columns and triggers. The subject was recorded with the time of its last rating. The streak of seven days was there again, the next day made it eight, and every achievement had kept its time. On a database without the feature, the migration and its copy ran one after the other with the same result. What a student reaches and loses again while the functions are gone can't be brought back, because nothing wrote it down.
 
 ## Faults put in on purpose
 
@@ -173,15 +216,23 @@ A copy of the migration was broken on purpose, one fault at a time, and the test
 
 | Where | Faults | Noticed by |
 | --- | --- | --- |
-| Recording achievements and its order | 31 | Changes in every order: all 31 |
+| Study days, achievements and their order | 58 | Changes in every order: all 58 |
 | Several devices at the same moment | 9 | The older test for that: all 9 |
-| What counts, dates, streaks and separation of accounts | 36 | The database rules: all 36 |
+| What counts, dates, streaks and separation of accounts | 43 | The database rules: all 43 |
 
-The unchanged migration passed each time. Two faults were also tried with the random runs alone. They noticed that the lock was missing, but not that only reversals were left out of the order. For that the fixed cases are needed.
+The unchanged migration passed each time. Among the new faults are a study day that is decided with the work or before the turn, without a turn, from the time at the end, or by the first row alone, a second wait for a deleted account, imports, reopened tasks, and days that fail together with achievements. Three faults were also tried with the random runs alone. They noticed that the lock was missing and that study days were decided too early, but not that only reversals were left out of the order. For that the fixed cases are needed.
 
 The app has not changed since the corrections of the second review. Its 38 faults were tried then, and the tests caught all of them.
 
 ## Changed tests
+
+For the fifth review:
+
+- **Two devices that rate at the same moment** both stored the date, and the tests allowed that. Now it must be stored once if both got their turn. A date that has two rows still counts once.
+- **Which save gets the credit for a day** is compared now. Before, only the achievements were.
+- **The rules that list triggers and functions** have the new names. The test for the trigger on study days went with that trigger, and the new ones have their own.
+- **The cases that wait** look for the lock of the account itself. Before, any lock was enough.
+- **The sum of two failures:** a save with a new day tries to record streaks and other achievements separately, so a locked table of achievements gives two warnings instead of one.
 
 For the fourth review:
 
@@ -211,5 +262,5 @@ Before that:
 
 - **Real phones and tablets, Safari and Firefox.** Sizes, touch and time zones were simulated in Edge.
 - **A real screen reader.**
-- **The hosted database.** It gets the migration only after the owner's approval. Its gateway allows the new header, which was asked without an account. The times above come from a local computer, so they say nothing about the hosted one.
+- **The hosted database.** It gets the migration only after the owner's approval. Its gateway answers an OPTIONS request without an account that browsers may send the new header. That doesn't show that a signed-in save with it goes through, or that the time zone arrives. This check is [a mandatory step](MIGRATION.md#applying-it-to-production) before the release and needs the owner's separate approval. The times above come from a local computer, so they say nothing about the hosted one.
 - **A streak over several real days.** Earlier days were put into the test database.

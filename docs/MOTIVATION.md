@@ -42,7 +42,7 @@ The browser also keeps a list, under `study-buddy-hub:achievements:<account ID>`
 - It remembers what v1.2.5 already celebrated in this browser.
 - It takes the place of the account's list if the database doesn't have the function yet. The app then works out the achievements itself, by the same rules and without streaks, and each browser has its own list.
 
-**Limits.** If the page is closed or reloaded before the message appears, the message is left out. The same happens if the answer to the save itself is lost, because the app then has to treat it as failed. If saves of two devices overlap and the achievement needs both, the device whose save is stored last shows the message. If they save in the very same microsecond, both do. So a message isn't guaranteed to appear exactly once. The achievement itself is stored once for the account in all these cases. Some [rare limits](releases/v1.2.6/MIGRATION.md#if-recording-fails) are left if the database can't record an achievement when it is reached. The next save or look at the list makes up for it, but by then the evidence can be gone, or the time can be that of another change.
+**Limits.** If the page is closed or reloaded before the message appears, the message is left out. The same happens if the answer to the save itself is lost, because the app then has to treat it as failed. If saves of two devices overlap and the achievement needs both, the device whose save is stored last shows the message. If they save in the very same microsecond, both do. So a message isn't guaranteed to appear exactly once. The achievement itself is stored once for the account in all these cases. Some [limits](releases/v1.2.6/MIGRATION.md#if-recording-fails) are left if the database can't record an achievement when it is reached. The next save or look at the list makes up for it, but by then the evidence can be gone, or the time can be that of another change.
 
 ## Study streaks
 
@@ -53,9 +53,16 @@ The browser also keeps a list, under `study-buddy-hub:achievements:<account ID>`
 | Rating an outcome for the first time, or changing the rating | Saving the same rating again, or removing it |
 | Recording a marked paper, also from a plan | Planning a paper, correcting or deleting one |
 | Finishing a study session, task or assignment in the planner | Adding, editing or reopening one |
+| | Work in an archived or deleted subject, or on an outcome that has been deleted or turned into a chapter. A planner task needs no subject |
 | | Signing in, opening pages, reminders, imports, saves that failed or were repeated |
 
-Any number of these on one date makes one study day. There is one exception: if the whole table of study days is locked for more than about a second, a save goes through without its day. The next study save on that date adds it. If there is none, the day stays missing. Reopening a task and finishing it again on another day counts for that day too. Streaks are personal encouragement, so nothing guards against someone who only wants a higher number.
+Any number of these on one date makes one study day. It is the date on which the save began, also if midnight comes before it is finished.
+
+If the subject or the outcome changes at the same moment, on another device for example, what counts is which of the two was saved first. A save that comes after the subject was archived makes no study day. If the subject is archived afterwards, the day stays. Restoring a subject brings its achievements to the list, but never a study day.
+
+A study day can be missing after a failure in the database: when a table it needs is locked for more than about a second, or when somebody begins to delete the account and then undoes that. The save goes through without its day, and the next study save on that date adds it. If there is none, the day stays missing. And a save that has to wait more than three seconds for other saves of the account is judged by what the database can see at that moment, see [the limits](releases/v1.2.6/MIGRATION.md#if-recording-fails). How often any of this happens isn't known.
+
+Reopening a task and finishing it again on another day counts for that day too. Streaks are personal encouragement, so nothing guards against someone who only wants a higher number.
 
 ### How the streak is counted
 
