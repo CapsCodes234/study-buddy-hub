@@ -1,7 +1,10 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(133);
+select plan(140);
+-- Achievements are recorded at the end of a transaction. This file is a single one that is undone, so here the end of each
+-- statement has to do. supabase/tests/achievement-order.mjs shows the same with real transactions.
+set constraints all immediate;
 
 -- Two students. The first has a chapter with a subtopic, a second chapter and an outcome without a chapter.
 insert into auth.users(id,email,aud,role,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
@@ -94,13 +97,19 @@ select ok(not has_function_privilege('anon','public.study_summary()','execute')
 select ok(has_function_privilege('authenticated','public.study_summary()','execute'),'students can');
 select ok(not has_function_privilege('authenticated','private.study_date(timestamptz)','execute')
   and not has_function_privilege('authenticated','private.record_study_day()','execute')
-  and not has_function_privilege('authenticated','private.keep_milestones()','execute')
+  and not has_function_privilege('authenticated','private.record_milestones()','execute')
   and not has_function_privilege('authenticated','private.stamp_paper()','execute')
   and not has_function_privilege('authenticated','private.reached_milestones(uuid)','execute'),'the rest stays internal');
 select is((select count(*)::int from pg_proc where pronamespace in ('private'::regnamespace,'public'::regnamespace)
-  and proname in ('study_date','record_study_day','reached_milestones','keep_milestones','stamp_paper','study_summary') and proconfig @> array['search_path=""']),7,'every function has an empty search path');
+  and proname in ('study_date','record_study_day','reached_milestones','record_milestones','stamp_paper','study_summary') and proconfig @> array['search_path=""']),7,'every function has an empty search path');
 select is((select string_agg(oid::regprocedure::text,' ') from pg_proc where pronamespace='public'::regnamespace and proname ~ 'study_summary|milestones'),
   'study_summary()','the app has one function, and it takes nothing that could be wrong');
+select is((select string_agg(tgrelid::regclass||' '||tgname,', ' order by tgrelid::regclass::text,tgname) from pg_trigger
+  where tgfoid='private.record_milestones()'::regprocedure and tgdeferrable and tginitdeferred and tgenabled='O'),
+  'activity_events events_milestones, custom_syllabus_nodes nodes_milestones_changed, custom_syllabus_nodes nodes_milestones_new, paper_attempts attempts_milestones, '||
+  'user_subjects subjects_milestones, user_syllabus_progress progress_milestones_changed, user_syllabus_progress progress_milestones_new',
+  'everything that can change an achievement waits for the end of its transaction to record it');
+select is((select count(*)::int from pg_trigger where tgfoid='private.record_milestones()'::regprocedure),7,'and nothing else records any');
 
 -- Local dates
 select is(public.t_date('America/New_York','2027-01-01 04:59:59+00'),'2026-12-31'::date,'one second before midnight, and the year');
@@ -236,7 +245,7 @@ select ok(not public.study_summary()->'milestones' ?| array['streak:7'],'six day
 select public.t_past(5,1); select public.t_rate('30','amber');
 select ok(not public.study_summary()->'milestones' ?| array['streak:7'],'six days are not enough');
 select public.t_past(6,1); select public.t_rate('30','red');
-select ok(public.t_codes() not like '%streak%','the save itself records no achievement');
+select ok(public.t_codes() like '%streak:7%','the save itself records the achievement');
 select ok(public.t_new() like '%streak:7','seven days are reached by this save');
 select public.t_later(); select public.t_past(12,1); select public.t_rate('30','amber');
 select is(public.t_new(),'','13 days, with seven reached again, are no news');
@@ -250,6 +259,27 @@ select public.t_later(); select public.t_past(98,1); select public.t_rate('30','
 select is(public.t_new(),'','99 days');
 select public.t_past(99,1); select public.t_rate('30','red');
 select is(public.t_new(),'streak:100','100 days');
+
+-- Recorded at the end of the transaction, not before. What is taken back within it was never reached.
+select public.t_past(); select public.t_forget(true,true);
+set constraints all deferred;
+select public.t_rate('12','green'); select public.t_rate('12','red'); select public.t_rate('30','green');
+select is(public.t_codes(),'','nothing is recorded while the transaction goes on');
+set constraints all immediate;
+select is(public.t_codes(),'outcomes:1','it is at the end');
+select public.t_forget(true,true);
+set constraints all deferred;
+select public.t_rate('12','green'); select public.t_rate('12','red');
+set constraints all immediate;
+select is(public.t_codes(),'','what the same transaction took back is not');
+
+-- A change of the syllabus has a time of its own, so that no study save gets the credit
+select public.t_forget(true,true); select public.t_rate('13','green'); select public.t_later();
+select public.t_admin($q$update public.custom_syllabus_nodes set deleted_at=now() where id='20000000-0000-4000-9000-000000000012'$q$);
+select is(public.t_codes(),'chapter:20000000-0000-4000-9000-000000000010 outcomes:1','deleting the last open outcome completes the chapter');
+select is((select string_agg(milestone_code,' ') from public.user_milestones where achieved_at=now()),'chapter:20000000-0000-4000-9000-000000000010','at the time of the deletion');
+select public.t_admin($q$update public.custom_syllabus_nodes set deleted_at=null where id='20000000-0000-4000-9000-000000000012'$q$);
+select public.t_forget(true,true); select public.t_rate('30','red');
 
 -- A streak that was reached earlier but only recorded now
 select public.t_forget(); select public.t_past(8,40); select public.t_rate('30','amber');

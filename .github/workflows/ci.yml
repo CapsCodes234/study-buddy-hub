@@ -118,3 +118,6 @@ jobs:
 
       - name: Test study streaks with several devices at once
         run: node supabase/tests/streak-race.mjs supabase_db_study-buddy-hub
+
+      - name: Test achievements when devices save in every order
+        run: node supabase/tests/achievement-order.mjs supabase_db_study-buddy-hub

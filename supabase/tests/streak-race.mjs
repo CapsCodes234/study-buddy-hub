@@ -1,19 +1,20 @@
 // Several devices of one student at the same moment. pgTAP can't show this, because it uses one session.
-// Usage: node supabase/tests/streak-race.mjs <local database container>
+// The exact order of two changes is the subject of achievement-order.mjs.
+// Usage: node supabase/tests/streak-race.mjs <local database container> [database]
 // It needs a database without accounts, uses made-up ones and removes them at the end.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import test from 'node:test';
 
-const container = process.argv[2];
-if (!/^supabase_db_[a-z0-9-]+$/.test(container ?? '')) throw Error('Name the local database container, for example supabase_db_study-buddy-hub');
+const [container, database = 'postgres'] = process.argv.slice(2);
+if (!/^supabase_db_[a-z0-9-]+$/.test(container ?? '') || !/^\w+$/.test(database)) throw Error('Name the local database container, for example supabase_db_study-buddy-hub');
 
 /** Runs one script in a session of its own and returns what it prints. A warning means that something wasn't recorded. */
 function session(sql, { warnings = false } = {}) {
   return new Promise((resolve, reject) => {
     // Docker can deliver the input in pieces. The session starts when all of it is there, so nothing waits half-way.
     const child = spawn('docker', ['exec', '-i', container, 'sh', '-c',
-      'script=$(cat); printf "%s\\n" "$script" | psql -U postgres -d postgres -qAtX -v ON_ERROR_STOP=1'], { stdio: 'pipe' });
+      'script=$(cat); printf "%s\\n" "$script" | psql -U postgres -d ' + database + ' -qAtX -v ON_ERROR_STOP=1'], { stdio: 'pipe' });
     let out = '', problem = '';
     child.stdout.setEncoding('utf8').on('data', chunk => { out += chunk; });
     child.stderr.setEncoding('utf8').on('data', chunk => { problem += chunk; });
@@ -115,7 +116,8 @@ values ('${student(1)}','${id(1, 1)}',gen_random_uuid(),50,75) returning 'saved 
     const all = answers.flatMap(announced), twice = all.filter((code, i) => all.indexOf(code) !== i);
     const single = at => saves.indexOf(at) === saves.lastIndexOf(at);
     assert.deepEqual(twice.filter(code => single(milestones[code])), [], 'announced twice, although one save alone has its time');
-    t.diagnostic(`${new Set(all).size} of ${codes.length} announced, ${twice.length} of them twice. Saves of two devices that overlap can leave one without a message.`);
+    assert.deepEqual([...new Set(all)].sort(), codes, 'the save that reaches an achievement knows it, also if others overlap');
+    t.diagnostic(`${twice.length} announced twice`);
   });
 });
 
@@ -152,28 +154,29 @@ const goals = [7, 14, 30, 60, 100];
 students('neighbouring dates at the same moment', Array.from({ length: 10 }, (_, i) => create(i + 1, { days: goals[i % 5] - 2, zone: earlier })).join(''), async t => {
   for (const [name, base, first, second] of [['the earlier date first', 1, earlier, later], ['the later date first', 6, later, earlier]]) {
     await t.test(name, async () => {
-      // One student for each goal. The first saves stay open until all of the second ones are finished.
+      // One student for each goal. The first save stays open until the second one is finished.
       const people = goals.map((_, i) => base + i);
-      await Promise.all([
-        session('begin;\n' + people.map(n => as(n, first) + rate(n, 1)).join('') + when(people.map(n => rated(n, 2)).join(' and '), 'The second save waited for the first.')
-          + 'commit;\n' + people.map(n => as(n, first) + summary).join('')),
-        session(as(base, second) + when(waiting('The second save waited'), 'The first save did not start.') + people.map(n => as(n, second) + rate(n, 2) + summary).join('')),
-      ]);
+      await Promise.all(people.flatMap(n => [
+        session(as(n, first) + 'begin;\n' + rate(n, 1) + when(rated(n, 2), `Save 2 of ${n} waited for the first.`) + 'commit;'),
+        session(as(n, second) + when(waiting(`Save 2 of ${n} waited`), 'The first save did not start.') + rate(n, 2)),
+      ]));
       assert.deepEqual(await Promise.all(people.map(stored)), goals.map(goal => `${goal} days, 2 ratings, streak ${goal}`));
     });
   }
 });
 
 students('a save goes on while something about motivation is busy', create(1, { days: 6 }) + create(2, { days: 6 }), async t => {
-  await t.test('another device is recording achievements', async () => {
-    const recording = as(1) + rate(1, 1) + 'begin;\n' + summary;
+  await t.test('another device has recorded achievements, but does not finish', async () => {
+    const recording = as(1) + 'begin;\n' + rate(1, 1) + 'set constraints all immediate;\n';
     const [, second] = await Promise.all([
       session(recording + when(rated(1, 2), 'The save waited for the achievements.') + 'rollback;'),
-      session(as(1) + when(waiting('The save waited for the achievements'), 'Nothing was recorded.') + timed(rate(1, 2)) + summary),
+      session(as(1) + when(waiting('The save waited for the achievements'), 'Nothing was recorded.') + timed(rate(1, 2)), { warnings: true }),
     ]);
     t.diagnostic(`the save took ${took(second)} ms`);
-    // What the first device recorded was undone. The second one asked at that moment and recorded it itself.
-    assert.equal(await stored(1), '7 days, 2 ratings, streak 7');
+    assert.ok(took(second) < 5_000, took(second) + ' ms');
+    assert.equal(await stored(1), '7 days, 1 ratings, streak 0', 'the first device was undone, and the second could not record');
+    await session(as(1) + summary);
+    assert.equal(await stored(1), '7 days, 1 ratings, streak 7', 'the next summary makes up for it');
   });
   await t.test('the table of study days is locked as a whole', async () => {
     const [, second] = await Promise.all([
@@ -288,7 +291,8 @@ students('two saves that reach a goal together', range(1, 2).map(n => create(n, 
         session(old(n) + when(waiting('The second save waited'), 'The first save did not start.') + rate(n, 10)),
       ]);
       await session(old(n) + change(n, 10, 'red'));
-      const last = both.flatMap(out => times(out)).sort().at(-1);
+      // Reached by the save that was finished last, although it began first.
+      const last = times(both[0])[0];
       assert.deepEqual(await achieved(n), end === 'rollback' ? { 'outcomes:1': before[0] }
         : { 'outcomes:1': before[0], 'outcomes:10': last, ['chapter:' + id(4, n)]: last, ['subject:' + id(1, n)]: last });
     });
@@ -301,28 +305,28 @@ students('trouble with recording never stops the work', range(1, 4).map(n => cre
     session(as(n) + lockMilestones + when(done, 'The work waited for the lock to end.') + 'commit;'),
     session(as(n) + milestonesLocked + timed(work), options),
   ]))[1];
-  await t.test('a save that earns something does not touch achievements', async () => {
-    const out = await locked(1, rate(1, 1), rated(1, 1));
+  await t.test('a save goes through, and what it earned is recorded later with its time', async () => {
+    const out = await locked(1, 'select clock_timestamp() as start \\gset\n' + rate(1, 1), rated(1, 1), { warnings: true });
     t.diagnostic(`the save took ${took(out)} ms`);
-    assert.deepEqual(Object.keys(await achieved(1)), ['outcomes:1']);
+    assert.ok(took(out) < 5_000);
+    assert.deepEqual(await achieved(1), { 'outcomes:1': await session(`select to_json(last_reviewed_at)#>>'{}' from public.user_syllabus_progress where custom_syllabus_node_id = '${id(2, 1, 1)}'`) });
   });
-  await t.test('a reversal goes through, and what is still true is recorded later', async () => {
+  await t.test('a reversal goes through, and what was reached before it stays', async () => {
     await session(old(2) + rate(2, 1) + rate(2, 2));
     const red = `exists (select from public.user_syllabus_progress where custom_syllabus_node_id = '${id(2, 2, 2)}' and confidence_status = 'red')`;
     const out = await locked(2, change(2, 2, 'red'), red, { warnings: true });
     t.diagnostic(`the reversal took ${took(out)} ms`);
     assert.ok(took(out) < 5_000);
-    // The known limit: the subject was complete, nobody had asked, and this one attempt to record it failed.
-    assert.deepEqual(Object.keys(await achieved(2)), ['outcomes:1']);
+    assert.deepEqual(Object.keys(await achieved(2)).sort(), ['outcomes:1', 'subject:' + id(1, 2)]);
   });
   await t.test('two changes that need each other’s rows: neither is refused', async () => {
-    // The reversal holds the rating and then wants to record. The deletion has recorded and then wants the rating.
-    // PostgreSQL would end one of the two after a second. Recording has to give up before that.
+    // The reversal holds the rating and then has to record. The deletion wants the rating. If it held something that
+    // recording needs, PostgreSQL would end one of the two after a second.
     await session(old(3) + rate(3, 1) + rate(3, 2));
     const sql = `select from public.soft_delete_user_subject('${id(1, 3)}',${versionOf('user_subjects', id(1, 3))}) \\g /dev/null\n`;
     const [, second] = await Promise.all([
       session(old(3) + `reset role; begin; select from public.user_syllabus_progress where custom_syllabus_node_id = '${id(2, 3, 2)}' for update \\g /dev/null\n` + when("exists (select from pg_stat_activity where wait_event_type = 'Lock' and query like '%soft_delete_user_subject%' and pid <> pg_backend_pid())", 'Nobody waited.') + quiet(change(3, 2, 'red')) + 'commit;', { warnings: true }),
-      session(old(3) + when(waiting('Nobody waited'), 'The reversal did not start.') + timed(sql), { warnings: true }),
+      session(old(3) + when(waiting('Nobody waited'), 'The reversal did not start.') + timed(sql)),
     ]);
     t.diagnostic(`the deletion took ${took(second)} ms`);
     assert.deepEqual(Object.keys(await achieved(3)).sort(), ['outcomes:1', 'subject:' + id(1, 3)]);
