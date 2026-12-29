@@ -121,7 +121,7 @@ Each account has its own lock, so students never wait for each other here.
 
 #### If recording fails
 
-A change that is refused, undone or cancelled takes its recording with it. If only the recording fails, the change is saved and the database log gets a warning. The next change that takes part, or the next summary, then records what is still true. Three limits remain. The alternative would be to refuse the student's work.
+A change that is refused, undone or cancelled takes its recording with it. If only the recording fails, the change is saved and the database log gets a warning. It keeps its place in the order, because the lock stays until the change is visible. The next change that takes part, or the next summary, then records what is still true. Three limits remain. The alternative would be to refuse the student's work.
 
 **An achievement can be lost.** That needs two things: recording fails when it is reached, and its evidence is removed before anything makes up for the failure. v1.2.6 asks for a summary after every study save. Older versions never ask, so there it takes the next change.
 
@@ -178,7 +178,7 @@ v1.2.4 and v1.2.5 don't call the new function, and their saves work as before. v
 
 ## Cost
 
-Each account gets one small row a day and one for each achievement. With 300 outcomes, a change that takes part in recording took 2 to 6 ms longer than in v1.2.5. In a very large workspace it was mostly 10 to 15 ms. Everything else takes as long as before, see [the measurements](VALIDATION.md#cost-of-recording). After a large import PostgreSQL can believe for a while that the tables are still small, and [the calculation](VALIDATION.md#two-defects-of-our-own) is written so that this doesn't slow it down. The app asks for the summary when it opens, after each save that can count as study, when the date or time zone of the device changes, and when the student returns after a while. While the summary fails, a visible page asks again once a minute.
+Each account gets one small row a day and one for each achievement. With 300 outcomes, a change that takes part in recording took 2 to 9 ms longer than in v1.2.5. In a very large workspace it was mostly 10 to 20 ms. Everything else takes as long as before, see [the measurements](VALIDATION.md#cost-of-recording). After a large import PostgreSQL can believe for a while that the tables are still small, and [the calculation](VALIDATION.md#defects-of-our-own) is written so that this doesn't slow it down. The app asks for the summary when it opens, after each save that can count as study, when the date or time zone of the device changes, and when the student returns after a while. While the summary fails, a visible page asks again once a minute.
 
 ## Applying it to production
 
@@ -197,7 +197,7 @@ Only the owner does this, after approving the migration. Each step needs the one
    npx.cmd supabase db push --dry-run
    ```
 
-4. Apply it and confirm when it asks. Never add `--include-seed`. It runs as one transaction, so an error changes nothing. A tool that ran its statements one by one would be stopped before the first change. It takes all six tables at once or none, so it never keeps one while it waits for another. Saves wait while it runs, which took between 0.2 and 2.4 seconds in rehearsals with 100 students. If the tables stay busy for 5 seconds, it stops with an error. Then go back to step 3:
+4. Apply it and confirm when it asks. Never add `--include-seed`. It runs as one transaction, so an error changes nothing. A tool that ran its statements one by one would be stopped before the first change. It takes all six tables at once or none, so it never keeps one while it waits for another. Saves wait while it runs, which took between 0.3 and 2.2 seconds in rehearsals with 100 students. If the tables stay busy for 5 seconds, it stops with an error. Then go back to step 3:
 
    ```powershell
    npx.cmd supabase db push

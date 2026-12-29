@@ -11,7 +11,7 @@ Four independent reviews found defects: eight in the first version (`5650a92`), 
 | [Browser suite](../../OPERATIONS.md#which-checks-run-where) on the production build | 149 of 149, one of them only when repeated: its browser had not closed in time on the overloaded computer. Alone, that test passed 10 of 10 times |
 | Database rules | 338 of 338. The database lint found nothing |
 | Several devices at the same moment | 39 of 39, see [waiting](#waiting) |
-| [Achievements when devices save in every order](#every-order) | 113 of 113 fixed cases, and 48 random runs that agree with a model |
+| [Achievements when devices save in every order](#every-order) | 115 of 115 fixed cases, and 48 random runs that agree with a model |
 | Subject catalogue, backup tool, runtime package audit | Passed, no known vulnerabilities |
 | The app in a browser with the real database functions | 8 of 8: ratings, a task and a paper, lost answers, two writing devices in both orders, two time zones there and back, and late answers after a change of account |
 | v1.2.4 and v1.2.5 with the changed database | Both work as before. They send no time zone, so their ratings count as study in UTC. What they reach is recorded, and it stays when they reverse the rating |
@@ -36,18 +36,19 @@ The reviewed version recorded achievements right before a change could take them
 | The same, but the reversal is saved first, so there never were ten | Not recorded, as it should be | The same |
 | Two devices delete the last two open outcomes of a chapter | Chapter and subject were credited to the earlier rating | Credited to the deletion that was saved last |
 | A chapter is being deleted and has to wait half-way. Meanwhile another outcome becomes the tenth | The goal of ten was credited to the deletion | Credited to the rating |
-| A subject is deleted, and another device deletes an outcome in it | PostgreSQL found a deadlock and refused to delete the subject after 1.0 second | Both go through, after 38 and 4 ms |
-| A subject is deleted, and another device reverses a rating in it | Both went through, after 595 and 526 ms | Both go through, after 78 and 7 ms |
+| A subject is deleted, and another device deletes an outcome in it | PostgreSQL found a deadlock and refused to delete the subject after 1.0 second | Both go through, after 59 and 4 ms |
+| A subject is deleted, and another device reverses a rating in it | Both went through, after 595 and 526 ms | Both go through, after 40 and 6 ms |
 | A subject is deleted while the table of achievements is locked | Four attempts to record, 2.0 seconds | One attempt, 0.5 seconds |
 
 The [design page](MIGRATION.md#how-achievements-are-recorded) explains the new design, why its order is the real one, and which [other designs](MIGRATION.md#other-designs-that-were-tried) were tried.
 
-### Two defects of our own
+### Defects of our own
 
-These turned up in our own checks. No review had mentioned them.
+Three more turned up in our own checks. No review had mentioned them.
 
 - **The migration could stop a student's work.** It took its tables one after the other, in the opposite order of a subject deletion. Replayed statement by statement, a student's deletion was refused after 1.0 second. The migration and the undo script now take all tables at once or none. In the same replay, both now go through in less than half a second.
 - **The calculation of the achievements could take seconds after a large import.** PostgreSQL looks at the size of its tables only now and then, and until then it plans for what they held before. With 3,000 outcomes in tables that it believed to be almost empty, it compared every outcome with every rating. One calculation took up to 7 seconds with `864e412`. At the last step of a save, no time limit would have ended it. The calculation can't be planned that way any more and took 10 to 40 ms in the same state. A permanent test wants such a save in less than half a second, and it fails with the old calculation.
+- **A failed recording gave its lock back too early.** This was in the first version of the new design (`cd7ec9e`), which no review has seen. The lock was taken in the part of the function that catches errors, and PostgreSQL gives back what such a part has locked when it fails. So the next change no longer waited for this one and could still count a rating that was being reversed. In the replay nine, eight and nine confident outcomes were saved, and the goal of ten was recorded. The lock now has a part of its own and stays until the change is visible. Two permanent tests fail with the earlier version.
 
 ### Every order
 
@@ -61,26 +62,26 @@ Measured on the local database without a network, for a very large workspace: 1,
 
 | Change | v1.2.5 | `864e412` | Now |
 | --- | --- | --- | --- |
-| Confident rating | 7 / 13 | 9 / 25 | 18 / 45 |
-| Reversal | 7 / 11 | 21 / 47 | 17 / 73 |
-| Other rating | 7 / 9 | 7 / 16 | 7 / 17 |
-| New paper | 6 / 15 | 7 / 12 | 17 / 79 |
-| Deleted paper | 6 / 9 | 24 / 63 | 19 / 48 |
-| New name for an outcome | 7 / 17 | 32 / 51 | 7 / 11 |
-| Moved outcome | 7 / 29 | 46 / 100 | 18 / 47 |
-| 200 new outcomes | 18 / 92 | 38 / 107 | 32 / 56 |
-| Archived or restored subject | 6 / 32 | 39 / 80 | 21 / 36 |
-| Deleted chapter with 25 outcomes | 14 / 37 | 46 / 152 | 37 / 90 |
-| Deleted subject with 1,250 outcomes | 123 / 175 | 241 / 733 | 217 / 882 |
-| Rating in another subject while that one is being deleted | 32 / 119 | 19 / 35 | 53 / 127 |
-| Three devices that save confident ratings without a pause | 8 / 103 | 11 / 66 | 70 / 190 |
-| Eight devices that do the same | 11 / 31 | 18 / 136 | 206 / 439 |
+| Confident rating | 7 / 17 | 7 / 37 | 18 / 36 |
+| Reversal | 7 / 26 | 21 / 48 | 18 / 47 |
+| Other rating | 6 / 17 | 7 / 20 | 7 / 19 |
+| New paper | 7 / 10 | 8 / 29 | 19 / 34 |
+| Deleted paper | 9 / 14 | 27 / 84 | 22 / 62 |
+| New name for an outcome | 9 / 43 | 42 / 101 | 7 / 10 |
+| Moved outcome | 8 / 21 | 36 / 116 | 19 / 41 |
+| 200 new outcomes | 38 / 62 | 33 / 80 | 42 / 221 |
+| Archived or restored subject | 7 / 18 | 31 / 38 | 24 / 30 |
+| Deleted chapter with 25 outcomes | 12 / 218 | 41 / 70 | 33 / 68 |
+| Deleted subject with 1,250 outcomes | 143 / 180 | 254 / 452 | 186 / 238 |
+| Rating in another subject while that one is being deleted | 18 / 143 | 11 / 28 | 40 / 289 |
+| Three devices that save confident ratings without a pause | 9 / 46 | 9 / 41 | 80 / 159 |
+| Eight devices that do the same | 12 / 56 | 13 / 126 | 173 / 534 |
 
-With 300 outcomes, 40 papers and 200 study days, a confident rating took 10 to 13 ms (v1.2.5: 7 to 8), a reversal 10 to 13 ms (7) and a new paper 9 to 12 ms (6). The longest of all these was 40 ms.
+With 300 outcomes, 40 papers and 200 study days, a confident rating took 11 to 14 ms (v1.2.5: 7 to 9), a reversal 11 to 14 ms (6 to 8) and a new paper 12 to 16 ms (7 to 8). The longest was 37 ms (v1.2.5: 64).
 
-Confident ratings and new papers cost more than with `864e412`, because they are recorded at once now. Reversals and changes to the syllabus typically cost less. Only devices that save at the same moment have to wait for each other, and the app never sends two saves at once itself. The first save of a day took 38 to 131 ms (v1.2.5: 11 to 12), and the summary typically 24 ms. In all measurements and tests, no change of a student was refused because of achievements or streaks.
+Confident ratings and new papers cost more than with `864e412`, because they are recorded at once now. Reversals and most changes to the syllabus typically cost less. Only devices that save at the same moment have to wait for each other, and the app never sends two saves at once itself. The first save of a day took 37 to 41 ms (v1.2.5: 17 to 19), and the summary typically 28 ms. In all measurements and tests, no change of a student was refused because of achievements or streaks.
 
-The migration took 0.2 seconds for 100 made-up students with 33,000 outcomes and chapters and 24,000 ratings. It took up to 2.4 seconds when PostgreSQL had not looked at the size of its tables since they were filled. Each time it recorded exactly what their records show, more than 800 achievements.
+The migration took 0.3 to 0.6 seconds for 100 made-up students with 33,000 outcomes and chapters and 24,000 ratings, and up to 2.2 seconds while other tests were running. PostgreSQL had looked at the size of its tables before some of these runs and not before others. Each time it recorded exactly what their records show, more than 800 achievements.
 
 ## Third review
 
@@ -114,7 +115,7 @@ Achievements were only worked out when a device asked for the summary. Until the
 | 5. Two devices that both save | The one that asked first got the message for the other one's outcome | Each knows its own, whoever asks first |
 | 6. Back in a time zone whose answer was still kept | A save in Honolulu was dated for Kiritimati, a day later | The date where the save was made |
 | 7. The last 7 and 30 days | Ended with a later date recorded before travelling west | Always end today. The later date is mentioned in words |
-| 8. Two saves on the same date | The second one waited 3 seconds. When the first one was undone, the study day was lost | The second one doesn't wait (30 to 93 ms) and keeps its day, whether the first one is stored or undone |
+| 8. Two saves on the same date | The second one waited 3 seconds. When the first one was undone, the study day was lost | The second one doesn't wait (23 to 95 ms) and keeps its day, whether the first one is stored or undone |
 | 9. A save that ends after signing out | Its claim became part of the next visit, with a message | It goes with the visit in which it began |
 | 10. Inputs of the functions | A missing device ID used the message up. 100,000 codes were accepted | There are no inputs. The time zone header was tested empty, unreadable, unknown, invented and very long |
 | 11. The database isolation test | A step deleted the other account's records before they were compared | The other account keeps 45 days, 12 outcomes, 6 papers and its achievements during the whole test. Both accounts are compared in both directions |
@@ -142,7 +143,7 @@ After the second review, the messages got a simpler design. The version before g
 
 Nothing is handed out any more. An achievement is stored with the time of the save that earned it, and a tab celebrates those with the time of one of its own saves. Everything else is reading, which can fail or repeat without consequences. The app has one function to call instead of two, and it takes no inputs. Its code for streaks and achievements went from 433 to 276 lines.
 
-The database part shrank as well, to 175 lines, and has grown again since: 285 lines with 7 functions and 12 triggers. That is the price for recording every achievement at the right moment. A lock for each account, dropped after the second review, came back after the fourth. It has another task now and another place: it puts the changes in order, as the last step of each. Messages don't depend on it.
+The database part shrank as well, to 175 lines, and has grown again since: 301 lines with 7 functions and 12 triggers. That is the price for recording every achievement at the right moment. A lock for each account, dropped after the second review, came back after the fourth. It has another task now and another place: it puts the changes in order, as the last step of each. Messages don't depend on it.
 
 ## Waiting
 
@@ -150,11 +151,11 @@ Measured in repeated runs on the local database, with real connections that were
 
 | While a save runs | The save took | Result |
 | --- | --- | --- |
-| Another save on the same date is still open, then stored or undone | 30 to 93 ms | The day is kept either way |
-| The rating reversed while the subject is being deleted on another device | The deletion took 56 to 69 ms | Both are stored |
-| The whole table of achievements is locked | 507 to 532 ms | The change is stored. What it reached is recorded later |
-| The whole table of study days is locked | 1,508 to 1,526 ms | The save is stored without its day. The next study save on that date adds it. If there is none, the day stays missing |
-| Another device stops at its last step and stays there | 3,013 to 3,020 ms | The save is stored, and what it reached is recorded later. The app can't cause this, because nothing it does lies between that step and the end of a save |
+| Another save on the same date is still open, then stored or undone | 23 to 95 ms | The day is kept either way |
+| The rating reversed while the subject is being deleted on another device | The deletion took 51 to 89 ms | Both are stored |
+| The whole table of achievements is locked | 508 to 534 ms | The change is stored. What it reached is recorded later |
+| The whole table of study days is locked | 1,517 to 1,520 ms | The save is stored without its day. The next study save on that date adds it. If there is none, the day stays missing |
+| Another device stops at its last step and stays there | 3,013 to 3,025 ms | The save is stored, and what it reached is recorded later. The app can't cause this, because nothing it does lies between that step and the end of a save |
 
 Ten connections at once stored 200 ratings, 8 papers and 8 tasks of one student. They made one study day. Every achievement was stored once, and one of the ten could announce it.
 
@@ -172,7 +173,7 @@ A copy of the migration was broken on purpose, one fault at a time, and the test
 
 | Where | Faults | Noticed by |
 | --- | --- | --- |
-| Recording achievements and its order | 29 | Changes in every order: all 29 |
+| Recording achievements and its order | 31 | Changes in every order: all 31 |
 | Several devices at the same moment | 9 | The older test for that: all 9 |
 | What counts, dates, streaks and separation of accounts | 36 | The database rules: all 36 |
 
@@ -191,7 +192,8 @@ For the fourth review:
 - **The database rules** run in one transaction that is undone at the end, so a last step would never come. They ask for it after each statement. The rule that a save alone records nothing became the opposite.
 - **The migration on existing records** was expected to add no rows. It now adds their achievements and nothing else.
 - **The new random runs** each had to reach more than five achievements, or prove too little. One run reached exactly five by chance and failed, although the database was right. The bar is the same, but all runs have to reach it together, on average.
-- **The new test for a large import** noticed only one of two slow calculations at first. It now starts from empty tables, and it tries a plan from before the import and a new one.
+- **The new test for a large import** noticed slow calculations only sometimes, depending on what had run before in the same database. It now imports as a student whom PostgreSQL's statistics don't know yet. It tries a plan from before the import, a new one, and one without each kind of join. This way it noticed both slow forms every time.
+- **The test with several devices** looked for waiting sessions in all databases of the server. Run in three databases at once, it could take a session of another run for its own and fail. A waiting session in another database, put there on purpose, had the same effect. Now only its own database counts.
 
 Before that:
 
