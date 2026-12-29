@@ -93,7 +93,7 @@ Now each change records its achievements itself, as its very last step:
 
 | Question | Answer |
 | --- | --- |
-| In which order do changes count? | In the order in which they are saved. Only one change of an account can be between steps 2 and 4, and PostgreSQL gives a lock back [after the change has become visible](https://doxygen.postgresql.org/xact_8c_source.html). Start times, sequences and transaction numbers play no part, because none of them tells this order |
+| In which order do changes count? | In the order in which they are saved. Only one change of an account can be between steps 2 and 4, unless another one [has given up waiting](#if-recording-fails). PostgreSQL gives a lock back [after the change has become visible](https://doxygen.postgresql.org/xact_8c_source.html). Start times, sequences and transaction numbers play no part, because none of them tells this order |
 | What has been reached? | What the records show at step 3. The statement begins when the lock is held, so it sees every earlier change and its own, and nothing unfinished. That is exactly what this change leaves behind |
 | Which change reached it? | This one, alone or as the last of several. Everything that was true before is recorded already, by the changes before it or by the migration |
 | Which time does it get? | The start of this change. Two saves that overlap can therefore have times in the opposite order. If an earlier recording failed, a study save uses the time of the save that earned it |

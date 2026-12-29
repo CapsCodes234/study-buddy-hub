@@ -23,7 +23,7 @@ Four independent reviews found defects: eight in the first version (`5650a92`), 
 | Update of an installed v1.2.5, on local copies | Worked. All 51 stored files came from the new build |
 | Size compared with v1.2.5 | 3.1 KB more to download, compressed |
 
-All of this was repeated on the final version of the migration. The app itself has not changed since the corrections of the second review, and its build is the same byte for byte.
+Everything that uses the database was repeated on the final version of the migration. The browser suite and the update tests work with made-up answers instead of a database. They were run again for the new design. The app itself has not changed since the corrections of the second review, and its build is the same byte for byte.
 
 ## Fourth review
 
