@@ -1,12 +1,12 @@
-// Changes of one student that overlap on several devices. Whatever their order, the recorded achievements have to be those of a
-// reference model that replays the committed changes one after the other.
+// Changes of one student that overlap on several devices. Whatever their order, the recorded study days and achievements have to be
+// those of a reference model that replays the committed changes one after the other.
 // Usage: node supabase/tests/achievement-order.mjs <local database container> [database]
 // It needs a database without accounts, uses made-up ones and removes them at the end.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test, { after } from 'node:test';
-import { account, addOutcomes, addPaper, archive, changePaper, chapter, devices, expected, lastStep, moveNode, outcome, pause, range, rate, reached, recorded,
-  removeNode, removePaper, removeRating, removeSubject, renameNode, startLog, stopLog, student, subject, waits, waitsForAccount } from './devices.mjs';
+import { account, addOutcomes, addPaper, archive, changeNode, changePaper, chapter, dateIn, devices, emptyLog, expected, finishTask, interleave, isStudy, lastStep, moveNode, outcome, paper, pause, range,
+  rate, reached, recorded, recordedDays, removeNode, removePaper, removeRating, removeSubject, renameNode, startLog, stopLog, streaks, student, subject, task, told, waits, waitsForAccount } from './devices.mjs';
 
 const all = await devices('phone', 'laptop', 'tablet', 'watch', 'console', 'observer');
 const [phone, laptop, tablet, , , observer] = all;
@@ -19,19 +19,23 @@ const summary = 'select public.study_summary();';
 const outcomesOf = goal => `outcomes:${goal}`, theChapter = (n, item) => 'chapter:' + chapter(n, item), theSubject = (n, item) => 'subject:' + subject(n, item);
 const own = (list, device) => Object.keys(list).filter(code => device.saves.includes(list[code])).sort();
 
-/** The list equals the model, the case shows what it is meant to show, and a summary has nothing to add. */
+/** Days and achievements equal the model before anybody asks for a summary, which would make up for missing achievements. The case
+ *  shows what it is meant to show. The summary has nothing to add, and its numbers are those of the model. */
 async function matches(n, wanted = {}) {
-  const list = await recorded(observer, n);
-  assert.deepEqual(list, await expected(observer, n));
+  const { days, achievements } = await expected(observer, n), list = await recorded(observer, n);
+  assert.deepEqual(await recordedDays(observer, n), days, 'the study days are those of the model');
+  assert.deepEqual(list, achievements, 'the achievements are those of the model');
   for (const [code, time] of Object.entries(wanted)) assert.equal(list[code], time, code);
   await tablet.signIn(n, 'UTC');
-  assert.deepEqual(JSON.parse(await tablet.run(summary)).milestones, list);
+  const { at, answer } = JSON.parse(await tablet.run("select json_build_object('at', now(), 'answer', public.study_summary());"));
+  assert.deepEqual(answer.milestones, list);
+  assert.deepEqual(told(answer), streaks(Object.keys(days), dateIn('UTC', at)));
   return list;
 }
 
 let last = 0;
-/** One case with a new student. The phone runs a version before v1.2.6, the laptop the present one. Nobody asks for a summary before the end. */
-const scene = (t, name, { green = [], ...records }, body) => t.test(name, async () => {
+/** Works with a new student. The phone runs a version before v1.2.6, the laptop the present one. Nobody asks for a summary before the end. */
+async function withStudent({ green = [], ...records }, body) {
   const n = ++last;
   try {
     await observer.run(account(n, records));
@@ -44,9 +48,12 @@ const scene = (t, name, { green = [], ...records }, body) => t.test(name, async 
   } finally {
     await Promise.all(all.map(device => device.leave()));
     await Promise.all(all.map(device => device.maintain()));
-    await observer.run(`delete from auth.users where id = '${student(n)}'; delete from test_order.log;`);
+    await observer.run(`delete from auth.users where id = '${student(n)}'; ${emptyLog}`);
   }
-});
+}
+const scene = (t, name, records, body) => t.test(name, () => withStudent(records, body));
+// Zones whose dates are a day apart now.
+const [earlier, later] = new Date().getUTCHours() >= 10 ? ['UTC', 'Pacific/Kiritimati'] : ['Etc/GMT+12', 'UTC'];
 /** Two changes that overlap: they start in one order and are committed in this or the other one. */
 const orders = [[0, 1], [1, 0]].flatMap(start => [[0, 1], [1, 0]].map(commit => ({ start, commit })));
 async function overlap({ start, commit }, ...changes) {
@@ -73,7 +80,7 @@ test('a rating that reaches goals, while another one is reversed', { timeout: 12
     const time = await one[0].study(one[1]);
     await one[0].run(lastStep);
     const second = other[0].study(other[1]);
-    await waits(observer, other[0]);
+    await waitsForAccount(observer, other[0]);
     await one[0].run('commit;');
     await second;
     await matches(n, { [outcomesOf(10)]: first === 'rating' ? time : undefined, [theSubject(n)]: first === 'rating' ? time : undefined });
@@ -81,9 +88,7 @@ test('a rating that reaches goals, while another one is reversed', { timeout: 12
 });
 
 test('what waits for the last step of another change, and what does not', { timeout: 120_000 }, async t => {
-  const records = { outcomes: [1, 2, 3, 101, 201], chapters: { 1: [1, 2] } }, today = { ...records, green: [1, 2] };
-  const task = n => `30000000-0000-4000-9000-0000${String(n).padStart(4, '0')}0001`;
-  const addTask = n => observer.run(`insert into public.calendar_events(id,user_id,event_type,source_entity_type,title,start_at) values ('${task(n)}','${student(n)}','other','task','Made up',now());`);
+  const records = { outcomes: [1, 2, 3, 101, 201], chapters: { 1: [1, 2] }, tasks: [1] }, today = { ...records, green: [1, 2] };
   const prepare = sql => n => tablet.run(sql(n));
   // Everything that can add to or take away from an achievement.
   const counts = {
@@ -92,7 +97,7 @@ test('what waits for the last step of another change, and what does not', { time
     'a reversal': [today, n => rate(n, 1, 'red')],
     'a removed rating': [today, n => removeRating(n, 1)],
     'the first save on a date': [records, n => rate(n, 3, 'red')],
-    'the first finished task on a date': [records, n => `select from public.set_planner_completion('${task(n)}',1,true);`, addTask],
+    'the first finished task on a date': [records, n => finishTask(n, 1)],
     'a new paper': [today, n => addPaper(n, 1)],
     'a deleted paper': [today, n => removePaper(n, 1), prepare(n => addPaper(n, 1))],
     'a new outcome': [today, n => addOutcomes(n, [4], chapter(n, 1))],
@@ -106,6 +111,7 @@ test('what waits for the last step of another change, and what does not', { time
   // Everything else goes through at once.
   const free = {
     'a rating that was not and does not become confident': [today, n => rate(n, 3, 'amber'), prepare(n => rate(n, 3, 'red'))],
+    'a finished task on a date that counts already': [today, n => finishTask(n, 1)],
     'a note': [today, n => `select from public.set_syllabus_note('${subject(n)}',null,'${outcome(n, 1)}','Made up');`],
     'a new name for an outcome': [today, n => renameNode(n, outcome(n, 1))],
     'a new name for a chapter': [today, n => renameNode(n, chapter(n, 1))],
@@ -129,22 +135,21 @@ test('what waits for the last step of another change, and what does not', { time
 
 test('saves that reach a goal together', { timeout: 120_000 }, async t => {
   for (const order of orders) {
-    const later = times => times[order.commit[1]], lastDevice = [phone, laptop][order.commit[1]], firstDevice = [phone, laptop][order.commit[0]];
+    const second = times => times[order.commit[1]], lastDevice = [phone, laptop][order.commit[1]], firstDevice = [phone, laptop][order.commit[0]];
     await scene(t, `the last two outcomes: ${words(['the phone', 'the laptop'], order)}`, { ...ten, green: range(1, 8) }, async n => {
       const times = await overlap(order, [phone, rate(n, 9)], [laptop, rate(n, 10)]);
-      const list = await matches(n, { [outcomesOf(10)]: later(times), [theChapter(n, 1)]: later(times), [theSubject(n)]: later(times) });
+      const list = await matches(n, { [outcomesOf(10)]: second(times), [theChapter(n, 1)]: second(times), [theSubject(n)]: second(times) });
       assert.deepEqual([own(list, lastDevice).length, own(list, firstDevice)], [3, []], 'the device whose save completed them shows the message');
     });
     await scene(t, `the fourth and fifth paper: ${words(['the phone', 'the laptop'], order)}`, {}, async n => {
       for (const item of range(1, 3)) await tablet.run(addPaper(n, item));
-      await matches(n, { 'papers:5': later(await overlap(order, [phone, addPaper(n, 4)], [laptop, addPaper(n, 5)])) });
+      await matches(n, { 'papers:5': second(await overlap(order, [phone, addPaper(n, 4)], [laptop, addPaper(n, 5)])) });
     });
-    // Around midnight, and between time zones, two devices save on neighbouring dates. These zones are a day apart now.
-    const [earlier, later_] = new Date().getUTCHours() >= 10 ? ['UTC', 'Pacific/Kiritimati'] : ['Etc/GMT+12', 'UTC'];
+    // Around midnight, and between time zones, two devices save on neighbouring dates.
     await scene(t, `the last two days of a streak: ${words(['the earlier date', 'the later date'], order)}`, { outcomes: [1, 2], days: 5, zone: earlier }, async n => {
       await phone.signIn(n, earlier);
-      await laptop.signIn(n, later_);
-      await matches(n, { 'streak:7': later(await overlap(order, [phone, rate(n, 1, 'red')], [laptop, rate(n, 2, 'red')])) });
+      await laptop.signIn(n, later);
+      await matches(n, { 'streak:7': second(await overlap(order, [phone, rate(n, 1, 'red')], [laptop, rate(n, 2, 'red')])) });
     });
   }
   await scene(t, 'the first one is undone at its last step', { ...ten, green: range(1, 8) }, async n => {
@@ -152,7 +157,7 @@ test('saves that reach a goal together', { timeout: 120_000 }, async t => {
     await phone.run(rate(n, 9));
     await phone.run(lastStep);
     const second = laptop.study(rate(n, 10));
-    await waits(observer, laptop);
+    await waitsForAccount(observer, laptop);
     await phone.run('rollback;');
     await second;
     await matches(n, { [outcomesOf(10)]: undefined, [theChapter(n, 1)]: undefined });
@@ -228,6 +233,139 @@ test('a subject is archived, restored or deleted while the student studies anoth
   }
 });
 
+// Six study days up to yesterday, and nine of ten outcomes are confident. A save that counts makes the seventh day.
+const seventh = { outcomes: range(1, 10), chapters: { 1: [9, 10] }, days: 6, confident: range(1, 9), earned: [outcomesOf(1)], tasks: [101] };
+const lastOnes = n => [outcomesOf(10), theChapter(n, 1), theSubject(n)];
+const saves = {
+  'a changed rating': { records: { ...seventh, unsure: [10] }, save: n => rate(n, 10), earns: lastOnes },
+  'a first rating': { records: seventh, save: n => rate(n, 10), earns: lastOnes },
+  'a paper': { records: seventh, save: n => addPaper(n, 1), earns: () => ['papers:1'] },
+  'a finished task': { records: seventh, save: n => finishTask(n, 101), earns: () => [] },
+};
+/** Both have done their work before either is saved. Then they end in this order, and one of them may be undone. Returns their times. */
+async function meet({ start, commit }, undone, ...changes) {
+  const answers = await interleave(observer, [...start.map(i => [changes[i][0], 'begin;\n' + changes[i][1]]), ...commit.map(i => [changes[i][0], i === undone ? 'rollback;' : 'commit;'])]);
+  // Two saves of the same record can't both go through. Nothing else may be refused, and everything has to be recorded.
+  assert.deepEqual(answers.filter(({ refused, warnings }) => warnings || ![undefined, '40001'].includes(refused)).map(({ text }) => text), []);
+  return start.map((_, i) => answers[start.indexOf(i)].rows[0]);
+}
+const endings = blocks => orders.flatMap(order => [undefined, 0, 1].map(undone => ({ order, undone })))
+  // Who starts first makes no difference if both have finished their work. If they need the same record, it decides who is saved first.
+  .filter(({ order: { start, commit }, undone }) => blocks ? start[0] === commit[0] && undone !== commit[1] : undone === undefined || start[0] === 0);
+const ending = (names, { order, undone }) => words(names, order) + (undone === undefined ? '' : `, ${names[undone]} is undone`);
+
+test('study in a subject that is archived, restored or deleted at the same moment', { timeout: 120_000 }, async t => {
+  const changes = { archived: n => archive(n, 1, true), restored: n => archive(n, 1, false), deleted: n => removeSubject(n, 1) };
+  for (const [kind, { records, save, earns }] of Object.entries(saves)) for (const [name, sql] of Object.entries(changes)) {
+    const sameRecord = name === 'deleted' && ['a changed rating', 'a finished task'].includes(kind);
+    for (const end of endings(sameRecord)) await scene(t, `${kind}, ${name}: ${ending(['the save', 'the subject'], end)}`, records, async n => {
+      if (name === 'restored') await observer.run(`update public.user_subjects set is_archived = true where id = '${subject(n)}';`);
+      const { order, undone } = end, [device, other] = order.start[0] ? [laptop, phone] : [phone, laptop];
+      const [saved, changed] = await meet(order, undone, [device, save(n)], [other, sql(n)]);
+      // Worked out by hand: a save counts if the subject was active when it was saved. Only what was saved before it matters.
+      const changedBefore = undone !== 1 && order.commit[0] === 1, counts = undone !== 0 && changedBefore === (name === 'restored');
+      // Restoring the subject afterwards brings the achievements, but no study day.
+      const restoredLater = name === 'restored' && undone === undefined && !changedBefore;
+      assert.equal(Object.keys(await recordedDays(observer, n)).length, counts ? 7 : 6, 'study days');
+      const time = counts ? saved : restoredLater ? changed : undefined;
+      await matches(n, { 'streak:7': counts ? saved : undefined, ...Object.fromEntries(earns(n).map(code => [code, time])) });
+    });
+    // The subject has its turn already. The save has done its work, waits for its own turn, and only then finds out whether it counts.
+    if (name !== 'deleted') for (const end of ['commit', 'rollback']) await scene(t, `${kind} waits for its turn, ${name}: the subject ends with a ${end}`, records, async n => {
+      if (name === 'restored') await observer.run(`update public.user_subjects set is_archived = true where id = '${subject(n)}';`);
+      await laptop.run('begin;');
+      await laptop.run(sql(n));
+      await laptop.run(lastStep);
+      const saving = phone.study(save(n));
+      await waitsForAccount(observer, phone);
+      await laptop.run(end + ';');
+      const saved = await saving, counts = (name === 'restored') === (end === 'commit');
+      assert.equal(Object.keys(await recordedDays(observer, n)).length, counts ? 7 : 6, 'study days');
+      await matches(n, Object.fromEntries(['streak:7', ...earns(n)].map(code => [code, counts ? saved : undefined])));
+    });
+  }
+});
+
+test('an outcome is deleted, moved or made a chapter at the moment when it is rated', { timeout: 120_000 }, async t => {
+  const changes = { deleted: n => removeNode(n, outcome(n, 10)), moved: n => moveNode(n, outcome(n, 10), null), 'made a chapter': n => changeNode(n, outcome(n, 10)) };
+  for (const kind of ['a changed rating', 'a first rating']) for (const [name, sql] of Object.entries(changes))
+    for (const end of endings(name === 'deleted')) await scene(t, `${kind}, ${name}: ${ending(['the save', 'the outcome'], end)}`, saves[kind].records, async n => {
+      const { order, undone } = end, [device, other] = order.start[0] ? [laptop, phone] : [phone, laptop];
+      const [saved] = await meet(order, undone, [device, saves[kind].save(n)], [other, sql(n)]);
+      const changedBefore = undone !== 1 && order.commit[0] === 1, counts = undone !== 0 && (name === 'moved' || !changedBefore);
+      assert.equal(Object.keys(await recordedDays(observer, n)).length, counts ? 7 : 6, 'study days');
+      await matches(n, { 'streak:7': counts ? saved : undefined, [outcomesOf(10)]: counts ? saved : undefined });
+    });
+});
+
+test('a task without a subject, and other work on the same date', { timeout: 120_000 }, async t => {
+  await scene(t, 'a finished task without a subject counts, whatever happens to the subjects', { ...seventh, tasks: [1] }, async n => {
+    const [saved] = await meet(orders[1], undefined, [phone, finishTask(n, 1)], [laptop, archive(n, 1, true)]);
+    await matches(n, { 'streak:7': saved });
+  });
+  await scene(t, 'the first save does not count, the second one makes the day', { ...seventh, outcomes: [...range(1, 10), 101] }, async n => {
+    await meet(orders[1], undefined, [phone, rate(n, 10)], [laptop, archive(n, 1, true)]);
+    assert.equal((await recorded(observer, n))['streak:7'], undefined);
+    await matches(n, { 'streak:7': await phone.study(rate(n, 101, 'red')) });
+  });
+  const stored = n => observer.run(`select count(*) from public.activity_events where user_id = '${student(n)}' and event_type = 'study_day';`);
+  await scene(t, 'two saves in the same moment make one day, stored once', seventh, async n => {
+    const [, second] = await meet(orders[1], undefined, [phone, rate(n, 10)], [laptop, addPaper(n, 1)]);
+    assert.equal(await stored(n), '7');
+    await matches(n, { 'streak:7': second });
+  });
+  await scene(t, 'a save that waits for its turn, while another one stores the same date, does not store it again', seventh, async n => {
+    await phone.run('begin;');
+    const first = await phone.study(rate(n, 10));
+    await phone.run(lastStep);
+    const second = laptop.study(addPaper(n, 1));
+    await waitsForAccount(observer, laptop);
+    await phone.run('commit;');
+    await second;
+    assert.equal(await stored(n), '7');
+    await matches(n, { 'streak:7': first });
+  });
+  await scene(t, 'several papers in one save: the day needs only one of them in an active subject', seventh, async n => {
+    await laptop.run(archive(n, 1, true));
+    const papers = items => addPaper(n, 1).replace(/values \(.*?\) returning/, `values ${items.map(([item, about]) => /\(.*\)/.exec(addPaper(n, item, undefined, about).split(' returning')[0].split('values ')[1])[0]).join()} returning`);
+    await phone.study(papers([[1, 1], [2, 1]]));
+    assert.equal(await stored(n), '6');
+    await matches(n, { 'streak:7': await phone.study(papers([[3, 1], [4, 101], [5, 1]])) });
+    assert.equal(await stored(n), '7');
+  });
+  await scene(t, 'a save that changes nothing, and a task that is reopened', { ...seventh, unsure: [10] }, async n => {
+    await phone.run(rate(n, 10, 'amber'));
+    await laptop.run('begin;');
+    await laptop.run(finishTask(n, 101));
+    await laptop.run(finishTask(n, 101, false));
+    await laptop.run('commit;');
+    assert.equal(Object.keys(await recordedDays(observer, n)).length, 6);
+    await matches(n, { 'streak:7': undefined });
+  });
+});
+
+test('a save that begins before midnight and is finished after it', { timeout: 120_000 }, async t => {
+  // A made-up zone in which midnight comes in four to five seconds.
+  const midnight = Math.ceil(Date.parse(await observer.run("select to_json(clock_timestamp())#>>'{}';")) / 1_000) + 4, day = 86_400;
+  const ahead = (day - midnight % day) % day, distance = ahead > 14 * 3_600 ? ahead - day : ahead, size = Math.abs(distance);
+  const zone = `XXX${distance < 0 ? '+' : '-'}${[size / 3_600, size / 60 % 60, size % 60].map(part => String(Math.floor(part)).padStart(2, '0')).join(':')}`;
+  await scene(t, 'counts for the date on which it began', { outcomes: [1, 2], days: 5, zone }, async n => {
+    await laptop.signIn(n, zone);
+    await laptop.run('begin;');
+    const before = await laptop.study(rate(n, 1, 'red'));
+    assert.ok(Date.parse(before) < midnight * 1_000, 'the save began too late for this test');
+    await pause(midnight * 1_000 + 200 - Date.now());
+    while (Number(await observer.run('select extract(epoch from clock_timestamp());')) <= midnight) await pause(50);
+    await laptop.run('commit;');
+    const after = await laptop.study(rate(n, 2, 'red'));
+    const [first, second] = [before, after].map(time => dateIn(zone, time));
+    assert.equal(Date.parse(second) - Date.parse(first), day * 1_000, 'the dates are neighbours');
+    const days = await recordedDays(observer, n);
+    assert.deepEqual([days[first], days[second]], [before, after]);
+    await matches(n, { 'streak:7': after });
+  });
+});
+
 test('changes with many rows', { timeout: 120_000 }, async t => {
   for (const order of orders) await scene(t, `new outcomes are imported: ${words(['the last rating', 'the import'], order)}`, { outcomes: [1, 2], green: [1] }, async n => {
     const [rated] = await overlap(order, [phone, rate(n, 2)], [laptop, addOutcomes(n, range(10, 69)), change]);
@@ -267,16 +405,60 @@ test('changes with many rows', { timeout: 120_000 }, async t => {
     // Deleting so many outcomes takes seconds, as in v1.2.5: one of their foreign keys has no index. Only maintenance does it.
     await observer.run(`delete from auth.users where id = '${student(n)}';`, 60);
   });
-  await scene(t, 'the whole account is deleted while a save is open', { outcomes: [1, 2], green: [1] }, async n => {
+});
+
+test('the whole account is deleted while a save is open', { timeout: 120_000 }, async t => {
+  // The rating is there already. So the save itself needs nothing from the account, and the deletion waits for it. A new study day and
+  // a new achievement refer to the account. Recording them wants what the deletion holds, and gives up after half a second.
+  const locked = '55P03 canceling statement due to lock timeout', noDay = `Study day not recorded: ${locked}`, noGoal = `Achievements not recorded: ${locked}`;
+  const work = {
+    'a new study day and a new achievement': { records: { days: 6 }, expect: [noDay, 'Achievements not recorded, the account is locked'] },
+    'a new achievement on a date that counts already': { records: { days: 0 }, before: n => rate(n, 2, 'red'), expect: [noGoal] },
+    'a reversal, which has nothing to record': { records: { days: 0, confident: [3] }, before: n => rate(n, 2, 'red'), save: n => rate(n, 3, 'red'), expect: [] },
+  };
+  for (const [name, { records, before, save = n => rate(n, 1), expect }] of Object.entries(work)) for (const end of ['commit', 'rollback'])
+    await scene(t, `${name}: the deletion ends with a ${end}`, { outcomes: [1, 2, 3], unsure: [1], ...records }, async n => {
+      if (before) await tablet.signIn(n, 'UTC').then(() => tablet.run(before(n)));
+      const known = await recorded(observer, n), days = await recordedDays(observer, n);
+      await phone.run('begin;');
+      const time = await phone.study(save(n));
+      await tablet.maintain();
+      await tablet.run('begin;');
+      const removal = tablet.step(`delete from auth.users where id = '${student(n)}';`);
+      await waits(observer, tablet);
+      const saved = phone.step('commit;');
+      // It really tries: while it records, it waits for the row of the account that the deletion holds.
+      if (expect.length) {
+        await waits(observer, phone);
+        assert.equal(await observer.run(`select pg_blocking_pids(${phone.id}) = array[${tablet.id}] and exists (select from pg_locks where pid = ${phone.id} and relation = 'auth.users'::regclass);`), 't');
+      }
+      const { refused, text, ms } = await saved;
+      assert.deepEqual([refused, [...text.matchAll(/WARNING: +(.*?)(?= WARNING:|$)/g)].map(([, note]) => note)], [undefined, expect]);
+      t.diagnostic(`${name}: the last step took ${ms} ms`);
+      assert.equal((await removal).refused, undefined, 'the deletion goes through');
+      await tablet.run(end + ';');
+      const rows = table => observer.run(`select count(*) from public.${table} where user_id = '${student(n)}';`);
+      if (end === 'commit') return assert.deepEqual([await rows('user_syllabus_progress'), await rows('activity_events'), await rows('user_milestones')], ['0', '0', '0'], 'nothing is left of the account');
+      // The account stays, with the work and with what it had before. The next save adds the day, and the achievement gets its own time.
+      assert.deepEqual([await recorded(observer, n), await recordedDays(observer, n)], [known, days]);
+      const next = await laptop.study(rate(n, 2, 'amber')), list = await laptop.run(summary);
+      if (expect.length) assert.equal(JSON.parse(list).milestones[outcomesOf(1)], time);
+      assert.equal(Object.values(await recordedDays(observer, n)).includes(next), Boolean(records.days));
+    });
+  // PostgreSQL looks for a deadlock once, a second after the deletion began to wait. If the save is waiting for the account just then, it refuses the deletion.
+  await scene(t, 'a known limit: the deletion has waited for most of a second when the save is finished, and has to be repeated', { outcomes: [1], unsure: [1], days: 6 }, async n => {
     await phone.run('begin;');
-    await phone.run(rate(n, 1, 'red'));
-    const removal = tablet.maintain().then(() => tablet.run(`delete from auth.users where id = '${student(n)}';`));
-    await pause(50);
+    const time = await phone.study(rate(n, 1));
+    await tablet.maintain();
+    const removal = tablet.step(`delete from auth.users where id = '${student(n)}';`);
     await waits(observer, tablet);
-    // Recording wants the row of the account, and the deletion wants the rating. Recording gives up, and both go through.
-    assert.equal((await phone.step('commit;')).refused, undefined);
-    await removal;
-    assert.equal(await observer.run('select count(*) from public.user_milestones;'), '0');
+    await pause(700);
+    await phone.run('commit;');
+    assert.equal((await removal).refused, '40P01');
+    await matches(n, { [outcomesOf(1)]: time, 'streak:7': time });
+    await tablet.maintain();
+    await tablet.run(`delete from auth.users where id = '${student(n)}';`);
+    assert.equal(await observer.run(`select count(*) from public.user_syllabus_progress where user_id = '${student(n)}';`), '0');
   });
 });
 
@@ -286,7 +468,7 @@ test('a change that does not go through leaves nothing behind', { timeout: 120_0
     await phone.run(rate(n, 9));
     await phone.run(lastStep);
     const save = laptop.step(rate(n, 10));
-    await waits(observer, laptop);
+    await waitsForAccount(observer, laptop);
     await observer.run(`select pg_cancel_backend(${laptop.id});`);
     assert.equal((await save).refused, '57014');
     await phone.run('commit;');
@@ -363,13 +545,61 @@ test('trouble with recording never stops the work', { timeout: 120_000 }, async 
       await matches(n);
       assert.equal((await recorded(observer, n))[outcomesOf(10)], goal === 'never reached' ? undefined : time);
     });
+  await scene(t, 'the study days are locked as a whole: the achievements are recorded, and the next save on that date adds the day', { outcomes: [1, 2], days: 6 }, async n => {
+    await observer.run('begin; lock table public.activity_events in access exclusive mode;');
+    const { refused, text, ms, rows: [rated] } = await laptop.step(rate(n, 1));
+    await observer.run('commit;');
+    assert.match(text, /^(?!.*Achievements).*Study day not recorded: 55P03/);
+    assert.deepEqual([refused, await recorded(observer, n), Object.keys(await recordedDays(observer, n)).length], [undefined, { [outcomesOf(1)]: rated }, 6]);
+    assert.ok(ms < 3_000, ms + ' ms');
+    t.diagnostic(`the study days are locked as a whole: ${ms} ms`);
+    const next = await laptop.study(rate(n, 2, 'red'));
+    assert.deepEqual(await recorded(observer, n), { [outcomesOf(1)]: rated, 'streak:7': next });
+  });
+  await scene(t, 'a table that only the study day needs is locked as a whole: the achievements are recorded', { outcomes: [1, 2], days: 6 }, async n => {
+    await observer.run('begin; lock table public.calendar_events in access exclusive mode;');
+    const { refused, text, ms, rows: [rated] } = await laptop.step(rate(n, 1));
+    await observer.run('commit;');
+    assert.match(text, /^(?!.*Achievements).*Study day not recorded: 55P03/);
+    assert.deepEqual([refused, await recorded(observer, n), Object.keys(await recordedDays(observer, n)).length], [undefined, { [outcomesOf(1)]: rated }, 6]);
+    assert.ok(ms < 3_000, ms + ' ms');
+  });
+  await scene(t, 'the achievements are locked as a whole: the day is recorded, and a summary adds the rest', { outcomes: [1, 2], days: 6 }, async n => {
+    await observer.run(lock);
+    const { refused, warnings, ms, rows: [rated] } = await laptop.step(rate(n, 1));
+    await observer.run('commit;');
+    assert.deepEqual([refused, warnings, await recorded(observer, n), Object.keys(await recordedDays(observer, n)).length], [undefined, 2, {}, 7]);
+    assert.ok(ms < 3_000, ms + ' ms');
+    t.diagnostic(`the achievements are locked as a whole: ${ms} ms`);
+    await laptop.run(summary);
+    await matches(n, { [outcomesOf(1)]: rated, 'streak:7': rated });
+  });
+  await scene(t, 'many papers at once, while the study days are locked as a whole: one attempt for all of them', { days: 6 }, async n => {
+    await observer.run('begin; lock table public.activity_events in access exclusive mode;');
+    const { refused, warnings, ms } = await laptop.step(addPaper(n, 1).replace(/values (\(.*?\)) returning/, (_, row) => `values ${range(1, 20).map(item => row.replace(paper(n, 1), paper(n, item))).join()} returning`));
+    await observer.run('commit;');
+    assert.deepEqual([refused, warnings, Object.keys(await recorded(observer, n)).sort()], [undefined, 1, ['papers:1', 'papers:10', 'papers:5']]);
+    assert.ok(ms < 3_000, ms + ' ms');
+  });
+  await scene(t, 'the turn does not come: the day is judged by what can be seen, and nothing else is recorded', { ...seventh, outcomes: [...range(1, 10), 101] }, async n => {
+    await phone.run('begin;');
+    await phone.run(rate(n, 101));
+    await phone.run(lastStep);
+    const { refused, warnings, ms } = await laptop.step(addPaper(n, 1));
+    assert.deepEqual([refused, warnings], [undefined, 1]);
+    assert.ok(ms < 6_000, ms + ' ms');
+    assert.deepEqual([Object.keys(await recordedDays(observer, n)).length, Object.keys(await recorded(observer, n))], [7, [outcomesOf(1)]]);
+    await phone.run('rollback;');
+    await laptop.run(summary);
+    assert.deepEqual(Object.keys(await recorded(observer, n)).sort(), [outcomesOf(1), 'papers:1', 'streak:7']);
+  });
   await scene(t, 'another device hangs at its last step', { ...ten, green: range(1, 8) }, async n => {
     await phone.run('begin;');
     const first = await phone.study(rate(n, 9));
     await phone.run(lastStep);
     // PostgreSQL stops the clock of a request before it commits. So this limit can't end a save because of its recording.
     await laptop.run("set statement_timeout = '200ms';");
-    // It waits longer for another save than for anything else, because no save of the app can really hang there.
+    // It waits longer for its turn than for anything else, because without it an achievement can get lost.
     const { refused, warnings, ms, rows: [second] } = await laptop.step(rate(n, 10));
     assert.deepEqual([refused, warnings], [undefined, 1]);
     assert.ok(ms < 6_000, ms + ' ms');
@@ -383,12 +613,12 @@ test('trouble with recording never stops the work', { timeout: 120_000 }, async 
     await phone.run(lastStep);
     const { refused, warnings } = await laptop.step(rate(n, 1, 'red'));
     assert.deepEqual([refused, warnings], [undefined, 1]);
-    // The saved records never held ten confident outcomes. The model can't tell, because its order is that of the lock.
+    // The saved records never held ten confident outcomes, and the model knows that.
     const confident = () => observer.run(`select count(*) from public.user_syllabus_progress where user_id = '${student(n)}' and confidence_status = 'green';`);
     const before = await confident();
     await phone.run('commit;');
     assert.deepEqual([before, await confident()], ['8', '9']);
-    assert.equal((await recorded(observer, n))[outcomesOf(10)], rated);
+    assert.deepEqual([(await expected(observer, n)).achievements[outcomesOf(10)], (await recorded(observer, n))[outcomesOf(10)]], [undefined, rated]);
   });
 });
 
@@ -453,7 +683,8 @@ test('students from before the migration', { timeout: 120_000 }, async t => {
 function anyChange(n, random, count) {
   const pick = list => list[Math.floor(random() * list.length)], roll = random();
   const item = pick([...range(1, 12), ...range(101, 112)]), base = item > 100 ? 100 : 0, group = pick([1, 2, 3]) + base;
-  if (roll < 0.52) return [rate(n, item), 'study'];
+  if (roll < 0.48) return [rate(n, item), 'study'];
+  if (roll < 0.52) return [finishTask(n, pick([1, 2, 3, 101, 102, 201, 202])), 'study'];
   if (roll < 0.65) return [rate(n, item, pick(['red', 'amber'])), 'study'];
   if (roll < 0.70) return [removeNode(n, outcome(n, item)), change];
   if (roll < 0.78) return [moveNode(n, outcome(n, item), pick([null, chapter(n, group)])), change];
@@ -463,9 +694,65 @@ function anyChange(n, random, count) {
   if (roll < 0.98) return [removePaper(n, 1 + Math.floor(random() * count)), change];
   return [removeNode(n, chapter(n, group)), change];
 }
-const many = { days: 6, outcomes: [...range(1, 12), ...range(101, 112)], chapters: { 1: [1, 2, 3], 2: [4, 5], 3: [6], 101: [101, 102, 103], 102: [104, 105], 103: [106] } };
+const many = { days: 6, tasks: [1, 2, 3, 101, 102, 201, 202], outcomes: [...range(1, 12), ...range(101, 112)], chapters: { 1: [1, 2, 3], 2: [4, 5], 3: [6], 101: [101, 102, 103], 102: [104, 105], 103: [106] } };
 const seeds = (process.env.SEEDS ?? '1,2,3,4').split(',').map(Number);
 const dice = seed => () => (seed = seed * 48271 % 2147483647) / 2147483647;
+
+/** One change around a small subject, most of all what decides whether other work in it counts. */
+function smallChange(n, random, count) {
+  const pick = list => list[Math.floor(random() * list.length)], roll = random(), item = pick([1, 2, 2, 101]);
+  if (roll < 0.34) return rate(n, item, pick(['green', 'green', 'amber', 'red']));
+  if (roll < 0.44) return addPaper(n, count, undefined, pick([1, 1, 101]));
+  if (roll < 0.56) return finishTask(n, pick([1, 101, 101, 201]), random() < 0.9);
+  if (roll < 0.84) return archive(n, pick([1, 1, 1, 101]), random() < 0.5);
+  if (roll < 0.88) return removeSubject(n, pick([1, 101]));
+  if (roll < 0.91) return removeNode(n, outcome(n, item));
+  if (roll < 0.95) return changeNode(n, outcome(n, item));
+  if (roll < 0.97) return removeRating(n, item);
+  // An earlier backup, imported again.
+  return random() < 0.5 ? rate(n, 3, 'green', `10000000-0000-8000-9000-${String(count).padStart(12, '0')}`) : addPaper(n, count, `10000000-0000-8000-9000-${String(count).padStart(12, '0')}`);
+}
+/** The steps of three devices in a random order. One of them studies, another one changes whether that subject counts, the third does anything. */
+function smallRound(n, random, archived, devices) {
+  const pick = list => list[Math.floor(random() * list.length)], left = [...devices];
+  const first = [pick([rate(n, 1), rate(n, 2, pick(['green', 'red'])), addPaper(n, 90), finishTask(n, 101)]), pick([archive(n, 1, !archived), archive(n, 1, !archived), archive(n, 1, !archived), removeSubject(n, 1)])];
+  let count = 0;
+  const plans = devices.map((_, i) => {
+    const [device] = left.splice(Math.floor(random() * left.length), 1);
+    return [first[i] ?? smallChange(n, random, ++count), ...random() < 0.3 ? [smallChange(n, random, ++count)] : []].flatMap(sql => [[device, 'begin;\n' + sql], [device, random() < 0.12 ? 'rollback;' : 'commit;']]);
+  });
+  const steps = [];
+  while (plans.some(plan => plan.length)) steps.push(pick(plans.filter(plan => plan.length)).shift());
+  return steps;
+}
+
+test('the first saves of a date in any order of steps, compared with the model', { timeout: 120_000 }, async t => {
+  const together = { rounds: 0, made: 0, idle: 0, streaks: 0 };
+  for (const seed of seeds) await t.test('seed ' + seed, async () => {
+    const random = dice(seed * 7919), pick = list => list[Math.floor(random() * list.length)];
+    for (let round = 1; round <= 20; round++) {
+      const goal = pick([7, 7, 14]), confident = pick([[], [1]]), earned = [...confident.map(() => outcomesOf(1)), ...goal > 7 ? ['streak:7'] : []];
+      await withStudent({ outcomes: [1, 2, 3, 101], chapters: { 1: [1, 2] }, days: goal - 1 - pick([0, 0, 1]), zone: earlier, tasks: [1, 101, 201], confident, unsure: pick([[], [2]]), earned }, async n => {
+        const archived = random() < 0.5;
+        if (archived) await observer.run(`update public.user_subjects set is_archived = true where id = '${subject(n)}';`);
+        await laptop.signIn(n, pick(['UTC', earlier, later]));
+        await tablet.signIn(n, pick(['UTC', earlier, later]));
+        const steps = smallRound(n, random, archived, [phone, laptop, tablet]);
+        const answers = await interleave(observer, steps);
+        assert.deepEqual(answers.filter(({ refused, warnings }) => warnings || ![undefined, '40001', '23505', 'P0002'].includes(refused)).map(({ text }) => text), [], `round ${round}`);
+        const { days, idle } = await expected(observer, n), before = goal - 1;
+        try { await matches(n); } catch (error) { error.message = `round ${round}: ${error.message}\n${steps.map(([device, sql]) => device.name + ': ' + sql.replace(/\s+/g, ' ')).join('\n')}`; throw error; }
+        together.rounds++;
+        together.made += Object.values(days).filter(at => Date.parse(at) > Date.now() - 60_000).length;
+        together.idle += idle;
+        together.streaks += Object.keys(days).length > before ? 1 : 0;
+      });
+    }
+  });
+  t.diagnostic(JSON.stringify(together));
+  // Both answers have to come up often, or the comparisons would mean little.
+  assert.ok(together.made > together.rounds * 0.5 && together.idle > together.rounds * 0.3, JSON.stringify(together));
+});
 
 test('changes in any order, compared with the model', { timeout: 120_000 }, async t => {
   await scene(t, 'one device, looked at after every change', many, async n => {
@@ -476,7 +763,8 @@ test('changes in any order, compared with the model', { timeout: 120_000 }, asyn
       assert.ok([undefined, '40001', '23505'].includes(answer.refused) && !answer.warnings, answer.text);
       if (answer.refused) continue;
       saved++;
-      assert.deepEqual(await recorded(observer, n), await expected(observer, n), 'after change ' + count);
+      const { days, achievements } = await expected(observer, n);
+      assert.deepEqual([await recordedDays(observer, n), await recorded(observer, n)], [days, achievements], 'after change ' + count);
     }
     const list = await matches(n);
     t.diagnostic(`${saved} of 150 changes saved, ${Object.keys(list).length} achievements`);
@@ -485,12 +773,13 @@ test('changes in any order, compared with the model', { timeout: 120_000 }, asyn
   const together = { runs: 0, saved: 0, reached: 0 };
   for (const seed of seeds) await scene(t, `five devices at once, seed ${seed}`, many, async n => {
     const working = all.slice(0, 5), slow = [], codes = {};
-    for (const device of working) await device.signIn(n, device === phone ? undefined : 'UTC');
+    // Together they save on two dates.
+    for (const device of working) await device.signIn(n, { phone: undefined, tablet: earlier, watch: later }[device.name] ?? (device === phone ? undefined : 'UTC'));
     let busy = true, looks = 0, count = 0;
     // At no moment may a goal be true in the saved records and missing in the list.
     const looking = (async () => {
       while (busy) {
-        assert.equal(await observer.run(`select count(*) from private.reached_milestones('${student(n)}') r where not exists (select from public.user_milestones where user_id = '${student(n)}' and milestone_code = r.code);`), '0');
+        assert.equal(await observer.run(`select count(*) from (select * from private.reached_milestones('${student(n)}') union all select * from private.reached_streaks('${student(n)}')) r where not exists (select from public.user_milestones where user_id = '${student(n)}' and milestone_code = r.code);`), '0');
         looks++;
       }
     })();
@@ -532,15 +821,38 @@ test('the model itself', () => {
   // Small enough to check by hand. If the model were wrong in the same way as the database, the comparisons would prove nothing.
   const node = (key, parent, kind = 'learning_outcome', deleted) => [key, { id: key, parent_id: parent, node_type: kind, user_subject_id: 's', deleted_at: deleted }];
   const green = (key, deleted) => ['r' + key, { custom_syllabus_node_id: key, confidence_status: 'green', deleted_at: deleted }];
-  const state = (nodes, ratings, archived = false) => ({ user_subjects: { s: { is_archived: archived } }, custom_syllabus_nodes: Object.fromEntries(nodes), user_syllabus_progress: Object.fromEntries(ratings) });
+  const reachedIn = (nodes, ratings, archived) => reached(state(nodes, ratings, archived)), state = (nodes, ratings, archived = false) => ({ user_subjects: { s: { is_archived: archived } }, custom_syllabus_nodes: Object.fromEntries(nodes), user_syllabus_progress: Object.fromEntries(ratings) });
   const nodes = [node('c', null, 'topic'), node('p', 'c', 'subtopic'), node('a', 'c'), node('b', 'p'), node('d', null)];
-  assert.deepEqual(reached(state(nodes, [green('a')])), ['outcomes:1']);
-  assert.deepEqual(reached(state(nodes, [green('a'), green('b')])), ['outcomes:1', 'chapter:c']);
-  assert.deepEqual(reached(state(nodes, [green('a'), green('b', 'now')])), ['outcomes:1']);
-  assert.deepEqual(reached(state(nodes, [green('a'), green('b'), green('d')])), ['outcomes:1', 'chapter:c', 'subject:s']);
-  assert.deepEqual(reached(state([...nodes.slice(0, 4), node('d', null, 'learning_outcome', 'now')], [green('a'), green('b')])), ['outcomes:1', 'chapter:c', 'subject:s']);
-  assert.deepEqual(reached(state(nodes, [green('a'), green('b'), green('d')], true)), []);
-  const days = dates => ({ activity_events: Object.fromEntries(dates.map((date, i) => [i, { event_type: 'study_day', study_date: date }])) });
-  assert.deepEqual(reached(days(['2026-02-26', '2026-02-27', '2026-02-28', '2026-03-01', '2026-03-02', '2026-03-03', '2026-03-03'])), []);
-  assert.deepEqual(reached(days(['2026-02-26', '2026-02-27', '2026-02-28', '2026-03-01', '2026-03-02', '2026-03-03', '2026-03-04'])), ['streak:7']);
+  assert.deepEqual(reachedIn(nodes, [green('a')]), ['outcomes:1']);
+  assert.deepEqual(reachedIn(nodes, [green('a'), green('b')]), ['outcomes:1', 'chapter:c']);
+  assert.deepEqual(reachedIn(nodes, [green('a'), green('b', 'now')]), ['outcomes:1']);
+  assert.deepEqual(reachedIn(nodes, [green('a'), green('b'), green('d')]), ['outcomes:1', 'chapter:c', 'subject:s']);
+  assert.deepEqual(reachedIn([...nodes.slice(0, 4), node('d', null, 'learning_outcome', 'now')], [green('a'), green('b')]), ['outcomes:1', 'chapter:c', 'subject:s']);
+  assert.deepEqual(reachedIn(nodes, [green('a'), green('b'), green('d')], true), []);
+  const week = ['2026-02-26', '2026-02-27', '2026-02-28', '2026-03-01', '2026-03-02', '2026-03-03'];
+  assert.deepEqual(reached({}, [...week, '2026-03-03']), []);
+  assert.deepEqual(reached({}, [...week, '2026-03-04']), ['streak:7']);
+  // Alive on the day after, then over. A day that is later than today belongs to the streak it touches.
+  const numbers = (dates, today) => { const { current, best, total, last7, last30 } = streaks(dates, today); return [current, best, total, last7, last30]; };
+  assert.deepEqual([numbers(week, '2026-03-03'), numbers(week, '2026-03-04'), numbers(week, '2026-03-05'), numbers([], '2026-03-05')], [[6, 6, 6, 6, 6], [6, 6, 6, 6, 6], [0, 6, 6, 5, 6], [0, 0, 0, 0, 0]]);
+  assert.deepEqual([numbers([...week, '2026-03-05'], '2026-03-05'), numbers(week, '2026-03-02'), numbers([...week, '2026-03-05'], '2026-04-01')], [[1, 6, 7, 6, 7], [6, 6, 6, 5, 5], [0, 6, 7, 0, 2]]);
+  // The same dates as in the database rules.
+  assert.deepEqual([['America/New_York', '2027-01-01T04:59:59Z'], ['America/New_York', '2027-01-01T05:00:00Z'], ['Europe/London', '2027-03-28T23:30:00Z'], ['Europe/London', '2027-10-31T23:30:00Z'], ['Pacific/Kiritimati', '2026-12-28T10:00:00Z'],
+    ['Etc/GMT+12', '2026-12-28T11:59:00Z'], ['Nowhere/Land', '2026-12-28T23:59:00Z'], [null, '2026-12-28T12:00:00Z'], ['XXX-14:00:00', '2026-12-28T10:00:00Z'], ['XXX+00:00:01', '2026-12-28T00:00:00Z']].map(([zone, at]) => dateIn(zone, at)),
+  ['2026-12-31', '2027-01-01', '2027-03-29', '2027-10-31', '2026-12-29', '2026-12-27', '2026-12-28', '2026-12-28', '2026-12-29', '2026-12-27']);
+  // What makes a study day: the change itself, and the records after it.
+  const now = { deleted_at: 'now' }, records = { user_subjects: { s: {}, archived: { is_archived: true }, deleted: now },
+    custom_syllabus_nodes: { outcome: { node_type: 'learning_outcome' }, chapter: { node_type: 'topic' }, gone: { node_type: 'learning_outcome', ...now } } };
+  const counts = (kind, before, record, more = {}) => { const row = { id: 'r', user_subject_id: 's', custom_syllabus_node_id: 'outcome', ...record, ...more }; return isStudy({ kind, before, record: row }, { ...records, [kind]: { r: row } }); };
+  const rating = (before, after, more) => counts('user_syllabus_progress', before && { confidence_status: before }, { confidence_status: after }, more);
+  assert.deepEqual([rating(null, 'red'), rating('red', 'amber'), rating('green', 'red'), rating('red', 'red'), rating('red', null), rating(null, null)], [true, true, true, false, false, false]);
+  assert.deepEqual(['archived', 'deleted', 'unknown'].map(user_subject_id => rating(null, 'green', { user_subject_id })), [false, false, false]);
+  assert.deepEqual(['chapter', 'gone', 'unknown'].map(custom_syllabus_node_id => rating(null, 'green', { custom_syllabus_node_id })), [false, false, false]);
+  const imported = { client_operation_id: '10000000-0000-8000-9000-000000000001' }, own = { client_operation_id: '10000000-0000-4000-8000-000000000001' };
+  assert.deepEqual([rating(null, 'green', imported), rating(null, 'green', own), rating('red', 'green', now)], [false, true, false]);
+  const paperOf = (before, more) => counts('paper_attempts', before, {}, more), taskOf = (before, after, more) => counts('calendar_events', before, { completed_at: after }, more);
+  assert.deepEqual([paperOf(null), paperOf(null, imported), paperOf({}), paperOf(null, now), paperOf(null, { user_subject_id: 'archived' })], [true, false, false, false, false]);
+  const open = { completed_at: null }, done = { completed_at: 'before' };
+  assert.deepEqual([taskOf(open, 'now'), taskOf(done, 'now'), taskOf(done, null), taskOf(null, 'now'), taskOf(open, 'now', now)], [true, false, false, false, false]);
+  assert.deepEqual([null, 'archived', 'deleted'].map(user_subject_id => taskOf(open, 'now', { user_subject_id })), [true, false, false]);
 });

@@ -29,8 +29,8 @@ alter table public.activity_events add column if not exists study_date date;
 alter table public.activity_events
   drop constraint if exists activity_events_study_day_dated,
   add constraint activity_events_study_day_dated check (event_type <> 'study_day' or study_date is not null);
--- Not unique on purpose. Two saves at the same moment may both store their day, so neither has to wait for the other
--- or loses its day if the other one is undone. Every date is counted once.
+-- Not unique on purpose. Saves normally take turns and store a date once. If one of them couldn't get its turn, two may store the
+-- same date, and neither fails because of the other. Every date is counted once.
 create index if not exists activity_events_study_days
   on public.activity_events (user_id, study_date) where event_type = 'study_day';
 
@@ -53,65 +53,45 @@ begin
 end;
 $$;
 
--- Adds the day of a save that counts as study, in the same transaction. The time limit is for a table that is locked as a whole.
-create or replace function private.record_study_day()
-returns trigger language plpgsql security definer set search_path = '' set lock_timeout = '1s'
+-- The turn of a change, as its last step. PostgreSQL runs the triggers below when the change is about to be committed. All of its
+-- work is done then, and nobody else can see it yet. From here on the changes of one account finish one after the other. A lock for
+-- the account sees to that. PostgreSQL gives it back only once the change is visible. So each change sees everything that was saved
+-- before it and nothing unfinished.
+-- It is the last lock that other changes of the student can hold as well. Whoever has it needs nothing more from them.
+-- Call it outside of any block that catches errors: PostgreSQL gives back what a failed block has locked.
+create or replace function private.take_turn(p_user uuid)
+returns boolean language plpgsql security definer set search_path = ''
+-- Counts for the whole wait. Only changes that have got this far hold the lock, normally for milliseconds.
+set lock_timeout = '3s'
 as $$
 declare
-  today date;
+  this_commit text := statement_timestamp()::text;
 begin
-  -- Only the student's own work. Imports of an earlier backup use version 8 operation IDs, the app's saves version 4.
-  if new.user_id is distinct from (select auth.uid()) or new.deleted_at is not null
-    or (tg_op = 'INSERT' and substr(new.client_operation_id::text, 15, 1) = '8') then return null; end if;
-  -- Only work on something the student still studies: not deleted, not archived, and an outcome rather than a chapter.
-  if (tg_argv[0] <> 'task' or new.user_subject_id is not null) and not exists (
-    select from public.user_subjects where id = new.user_subject_id and user_id = new.user_id
-      and deleted_at is null and not is_archived) then return null; end if;
-  if tg_argv[0] = 'rating' then
-    if not exists (
-      select from public.custom_syllabus_nodes where id = new.custom_syllabus_node_id and user_id = new.user_id
-        and user_subject_id = new.user_subject_id and node_type = 'learning_outcome' and deleted_at is null
-      union all
-      select from public.syllabus_nodes where id = new.syllabus_node_id and node_type = 'learning_outcome') then return null; end if;
-  end if;
-
-  today := private.study_date();
-  insert into public.activity_events (user_id, event_type, entity_type, entity_id, study_date)
-  select new.user_id, 'study_day', tg_argv[0], new.id, today
-  where not exists (select from public.activity_events
-    where user_id = new.user_id and event_type = 'study_day' and study_date = today);
-  return null;
-exception when others then
-  -- Motivation is optional. The student's work is saved in any case.
-  raise warning 'Study day not recorded: % %', sqlstate, sqlerrm;
-  return null;
+  -- One try for each change, whatever it contains.
+  if current_setting('study.turn', true) = this_commit || ' had' then return true; end if;
+  if current_setting('study.turn', true) = this_commit || ' missed' then return false; end if;
+  begin
+    -- The 1 keeps it apart from the lock of public.enforce_active_subject_limit(), which is taken earlier.
+    perform pg_advisory_xact_lock(hashtextextended(p_user::text, 1));
+  exception when others then
+    raise warning 'Achievements not recorded, the turn of this change did not come: % %', sqlstate, sqlerrm;
+    perform set_config('study.turn', this_commit || ' missed', true);
+    return false;
+  end;
+  perform set_config('study.turn', this_commit || ' had', true);
+  return true;
 end;
 $$;
-
-drop trigger if exists progress_record_new_rating on public.user_syllabus_progress;
-create trigger progress_record_new_rating after insert on public.user_syllabus_progress
-  for each row when (new.confidence_status is not null)
-  execute function private.record_study_day('rating');
-drop trigger if exists progress_record_changed_rating on public.user_syllabus_progress;
-create trigger progress_record_changed_rating after update of confidence_status on public.user_syllabus_progress
-  for each row when (new.confidence_status is not null and new.confidence_status is distinct from old.confidence_status)
-  execute function private.record_study_day('rating');
-drop trigger if exists attempts_record_paper on public.paper_attempts;
-create trigger attempts_record_paper after insert on public.paper_attempts
-  for each row execute function private.record_study_day('paper');
-drop trigger if exists events_record_finished_task on public.calendar_events;
-create trigger events_record_finished_task after update of completed_at on public.calendar_events
-  for each row when (old.completed_at is null and new.completed_at is not null)
-  execute function private.record_study_day('task');
 
 -- What the stored records show now, each with the time of the save that earned it. All rows of one save carry the same
 -- time, so the app recognises an achievement of its own save by it, whoever asks first and however often.
 -- An outcome counts when it is rated green, a chapter or subject when all of its outcomes are.
--- The app works out the same in src/features/achievements/achievements.ts, except for streaks. Change both together.
+-- The app works out the same in src/features/achievements/achievements.ts. Change both together.
 create or replace function private.reached_milestones(p_user uuid)
 returns table (code text, at timestamptz) language plpgsql stable security invoker set search_path = ''
--- After a large import PostgreSQL can believe for a while that the tables are still small. It would then compare every outcome
--- with every rating, which takes seconds instead of milliseconds. Without nested loops it can't: each join below is by an ID.
+-- After a large import PostgreSQL can believe for a while that the tables are still small. It then tends to compare every outcome
+-- with every rating, which takes seconds instead of milliseconds. This steers it away from such nested loops. It doesn't rule
+-- them out, but each join below is by an ID, so there is another way.
 set enable_nestloop = off
 as $$
 #variable_conflict use_column
@@ -133,39 +113,144 @@ begin
     left join public.custom_syllabus_nodes parent on parent.id = node.parent_id and parent.user_id = p_user and parent.deleted_at is null
     left join public.custom_syllabus_nodes upper on upper.id = parent.parent_id and upper.user_id = p_user and upper.deleted_at is null
     where node.user_id = p_user and node.node_type = 'learning_outcome' and node.deleted_at is null
-  ), days as (
-    -- Consecutive dates keep the same difference between date and position.
-    select study_date, min(occurred_at) as at, study_date - row_number() over (order by study_date)::integer as run
-    from public.activity_events where user_id = p_user and event_type = 'study_day' group by study_date
   ), counted as (
     select 'outcomes' as kind, row_number() over (order by at) as place, at from outcomes where at is not null
     union all
     select 'papers', row_number() over (order by attempt.created_at), attempt.created_at
     from public.paper_attempts attempt join subjects on subjects.id = attempt.user_subject_id
     where attempt.user_id = p_user and attempt.deleted_at is null and attempt.score is not null
-    union all
-    -- Dates can arrive out of order. A streak is reached by whichever of its days was stored last.
-    select 'streak', row_number() over dates, max(at) over dates from days window dates as (partition by run order by study_date)
   )
   select kind || ':' || place, min(at) from counted
   where (kind = 'outcomes' and place in (1, 10, 25, 50, 100)) or (kind = 'papers' and place in (1, 5, 10, 25))
-    or (kind = 'streak' and place in (7, 14, 30, 60, 100))
   group by kind, place
   union all select 'chapter:' || chapter, max(at) from outcomes where chapter is not null group by chapter having bool_and(at is not null)
   union all select 'subject:' || subject, max(at) from outcomes group by subject having bool_and(at is not null);
 end;
 $$;
 
--- Records what the student has reached, as the last step of every change that can affect it. The triggers below wait until
--- the change is about to be committed. All of its work is done then, and nobody else can see it yet.
--- From here on the changes of one account finish one after the other. A lock for the account sees to that. PostgreSQL gives
--- it back only once the change is visible. So each change sees everything that was saved before it and nothing unfinished,
--- and what is new was reached by this change, alone or as the last of several.
--- It is the last lock a change takes. Whoever holds it needs nothing more that another change of the student could hold.
+-- The same for streaks. They depend on nothing but the stored days, and those stay.
+create or replace function private.reached_streaks(p_user uuid)
+returns table (code text, at timestamptz) language sql stable security invoker set search_path = ''
+as $$
+  with days as (
+    -- Consecutive dates keep the same difference between date and position.
+    select study_date, min(occurred_at) as at, study_date - row_number() over (order by study_date)::integer as run
+    from public.activity_events where user_id = p_user and event_type = 'study_day' group by study_date
+  ), counted as (
+    -- Dates can arrive out of order. A streak is reached by whichever of its days was stored last.
+    select row_number() over dates as place, max(at) over dates as at from days window dates as (partition by run order by study_date)
+  )
+  select 'streak:' || place, min(at) from counted where place in (7, 14, 30, 60, 100) group by place;
+$$;
+
+-- Adds the day of a change that counts as study, and the streak it completes. Whether it counts is decided when its turn has come,
+-- from the records as they are then. An earlier answer could be overtaken by another device that archives the subject, for example.
+-- Until then PostgreSQL keeps the changed row with the waiting trigger, and the request its time, its time zone and its student.
+create or replace function private.record_study_day()
+returns trigger language plpgsql security definer set search_path = ''
+-- For a table that is locked as a whole.
+set lock_timeout = '1s'
+as $$
+declare
+  this_commit text := statement_timestamp()::text;
+  today date;
+  in_turn boolean;
+begin
+  -- Only the student's own work. Imports of an earlier backup use version 8 operation IDs, the app's saves version 4.
+  -- And one try for each change: if it fails, its other rows don't wait as well.
+  if new.user_id is distinct from (select auth.uid())
+    or (tg_op = 'INSERT' and substr(new.client_operation_id::text, 15, 1) = '8')
+    or current_setting('study.day_failed', true) = this_commit then return null; end if;
+  today := private.study_date();
+  begin
+    -- A stored day stays, whatever happens to the work. Then there is nothing to decide, and no turn to wait for.
+    if exists (select from public.activity_events
+      where user_id = new.user_id and event_type = 'study_day' and study_date = today) then return null; end if;
+    -- What deciding and adding a day needs of the tables. Waiting for it now keeps the turn free for others.
+    lock table public.user_subjects, public.custom_syllabus_nodes, public.syllabus_nodes, public.user_syllabus_progress,
+      public.paper_attempts, public.calendar_events in access share mode;
+    lock table public.activity_events in row exclusive mode;
+  exception when others then
+    raise warning 'Study day not recorded: % %', sqlstate, sqlerrm;
+    perform set_config('study.day_failed', this_commit, true);
+    return null;
+  end;
+  in_turn := private.take_turn(new.user_id);
+  -- If the turn didn't come, the day is judged by what can be seen now. It isn't lost because other changes take too long.
+  begin
+    set local lock_timeout = '500ms';
+    insert into public.activity_events (user_id, event_type, entity_type, entity_id, study_date)
+    select new.user_id, 'study_day', tg_argv[0], new.id, today
+    from (
+      select rating.user_subject_id from public.user_syllabus_progress rating
+      left join public.custom_syllabus_nodes own on own.id = rating.custom_syllabus_node_id and own.user_id = rating.user_id
+        and own.user_subject_id = rating.user_subject_id and own.deleted_at is null
+      left join public.syllabus_nodes shared on shared.id = rating.syllabus_node_id
+      where tg_argv[0] = 'rating' and rating.id = new.id and rating.deleted_at is null and rating.confidence_status is not null
+        -- An outcome rather than a chapter.
+        and 'learning_outcome' in (own.node_type, shared.node_type)
+      union all
+      select user_subject_id from public.paper_attempts where tg_argv[0] = 'paper' and id = new.id and deleted_at is null
+      union all
+      select user_subject_id from public.calendar_events
+      where tg_argv[0] = 'task' and id = new.id and deleted_at is null and completed_at is not null
+    ) work
+    -- Only work on something the student still studies. A task needs no subject.
+    where ((tg_argv[0] = 'task' and work.user_subject_id is null) or exists (select from public.user_subjects
+        where id = work.user_subject_id and user_id = new.user_id and deleted_at is null and not is_archived))
+      and not exists (select from public.activity_events
+        where user_id = new.user_id and event_type = 'study_day' and study_date = today);
+    if not found then return null; end if;
+  exception when others then
+    -- Motivation is optional. The student's work is saved in any case.
+    raise warning 'Study day not recorded: % %', sqlstate, sqlerrm;
+    perform set_config('study.day_failed', this_commit, true);
+    -- The tables are there. So it can only have waited for the account itself, which somebody deletes. Achievements need that too.
+    -- A second wait would double the time in which PostgreSQL can take the two for a deadlock and refuse the deletion.
+    if sqlstate = '55P03' then
+      raise warning 'Achievements not recorded, the account is locked';
+      perform set_config('study.turn', this_commit || ' missed', true);
+    end if;
+    return null;
+  end;
+  if not in_turn then return null; end if;
+  -- A block of its own, so the day stays if only this fails. The next day or summary makes up for it.
+  begin
+    set local lock_timeout = '500ms';
+    insert into public.user_milestones (user_id, milestone_code, achieved_at)
+    select new.user_id, code, least(at, now()) from private.reached_streaks(new.user_id) order by code
+    on conflict (user_id, milestone_code) do nothing;
+  exception when others then
+    raise warning 'Achievements not recorded: % %', sqlstate, sqlerrm;
+  end;
+  return null;
+end;
+$$;
+
+-- The conditions look at the change alone. What else has to be true can change until its turn comes.
+drop trigger if exists progress_day_new on public.user_syllabus_progress;
+create constraint trigger progress_day_new after insert on public.user_syllabus_progress
+  deferrable initially deferred for each row when (new.confidence_status is not null)
+  execute function private.record_study_day('rating');
+drop trigger if exists progress_day_changed on public.user_syllabus_progress;
+create constraint trigger progress_day_changed after update of confidence_status on public.user_syllabus_progress
+  deferrable initially deferred for each row
+  when (new.confidence_status is not null and new.confidence_status is distinct from old.confidence_status)
+  execute function private.record_study_day('rating');
+drop trigger if exists attempts_day on public.paper_attempts;
+create constraint trigger attempts_day after insert on public.paper_attempts
+  deferrable initially deferred for each row execute function private.record_study_day('paper');
+drop trigger if exists events_day on public.calendar_events;
+create constraint trigger events_day after update of completed_at on public.calendar_events
+  deferrable initially deferred for each row when (old.completed_at is null and new.completed_at is not null)
+  execute function private.record_study_day('task');
+
+-- Records the other achievements when the turn of a change has come. What is new then was reached by this change, alone or as the
+-- last of several. It doesn't read the study days, so the two can't fail because of each other.
 create or replace function private.record_milestones()
 returns trigger language plpgsql security definer set search_path = ''
--- For the lock of the account. Only changes that have got this far hold it, and only for milliseconds.
-set lock_timeout = '3s'
+-- For anything it might have to wait for besides the turn. Shorter than the second after which PostgreSQL looks for deadlocks.
+set lock_timeout = '500ms'
 as $$
 declare
   owner_id uuid := (select auth.uid());
@@ -174,17 +259,8 @@ begin
   -- Only the student's own changes, and once for all rows of a change.
   if new.user_id is distinct from owner_id or current_setting('study.recorded', true) = this_commit then return null; end if;
   perform set_config('study.recorded', this_commit, true);
+  if not private.take_turn(owner_id) then return null; end if;
   begin
-    -- The 1 keeps it apart from the lock of public.enforce_active_subject_limit(), which is taken earlier.
-    perform pg_advisory_xact_lock(hashtextextended(owner_id::text, 1));
-  exception when others then
-    raise warning 'Achievements not recorded: % %', sqlstate, sqlerrm;
-    return null;
-  end;
-  -- A block of its own. PostgreSQL gives back what a failed block has locked, and the lock above has to last until the end.
-  begin
-    -- For anything else it might have to wait for. Shorter than the second after which PostgreSQL looks for deadlocks.
-    set local lock_timeout = '500ms';
     -- A statement of its own, so it sees what was saved while this one waited.
     -- A study save is credited with its own time. A change to the syllabus or to a subject has a time of its own too, so no
     -- study save gets the credit. If recording failed earlier, a study save leaves the credit where it belongs.
@@ -214,10 +290,6 @@ create constraint trigger progress_milestones_changed after update on public.use
 drop trigger if exists attempts_milestones on public.paper_attempts;
 create constraint trigger attempts_milestones after insert or update of deleted_at on public.paper_attempts
   deferrable initially deferred for each row execute function private.record_milestones('study');
-drop trigger if exists events_milestones on public.activity_events;
-create constraint trigger events_milestones after insert on public.activity_events
-  deferrable initially deferred for each row when (new.event_type = 'study_day')
-  execute function private.record_milestones('study');
 drop trigger if exists nodes_milestones_new on public.custom_syllabus_nodes;
 create constraint trigger nodes_milestones_new after insert on public.custom_syllabus_nodes
   deferrable initially deferred for each row when (new.node_type = 'learning_outcome')
@@ -256,9 +328,11 @@ declare
 begin
   if owner_id is null then raise exception 'Authentication required' using errcode = '42501'; end if;
   -- Normally nothing is missing. This makes up for a change whose recording failed, with the time of the save that earned it.
-  -- Always in the same order, so two devices can't block each other.
+  -- In the same order as a change does it, streaks first, so two devices can't block each other.
   insert into public.user_milestones (user_id, milestone_code, achieved_at)
-  select owner_id, code, at from private.reached_milestones(owner_id) order by code
+  select owner_id, code, at from (
+    select 1 as part, * from private.reached_streaks(owner_id) union all select 2, * from private.reached_milestones(owner_id)
+  ) reached order by part, code
   on conflict (user_id, milestone_code) do nothing;
 
   return (
@@ -291,10 +365,12 @@ return private.study_summary();
 insert into public.user_milestones (user_id, milestone_code, achieved_at)
 select student.user_id, reached.code, reached.at
 from (select user_id from public.user_subjects union select user_id from public.activity_events) student
-  cross join lateral private.reached_milestones(student.user_id) reached
+  cross join lateral (
+    select * from private.reached_streaks(student.user_id) union all select * from private.reached_milestones(student.user_id)
+  ) reached
 on conflict (user_id, milestone_code) do nothing;
 
-revoke all on function private.study_date, private.record_study_day, private.reached_milestones,
+revoke all on function private.study_date, private.take_turn, private.reached_milestones, private.reached_streaks, private.record_study_day,
   private.record_milestones, private.stamp_paper, private.study_summary, public.study_summary from public, anon, authenticated;
 grant execute on function private.study_summary, public.study_summary to authenticated;
 

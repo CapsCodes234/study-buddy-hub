@@ -1,8 +1,8 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(140);
--- Achievements are recorded at the end of a transaction. This file is a single one that is undone, so here the end of each
+select plan(146);
+-- Study days and achievements are recorded at the end of a transaction. This file is a single one that is undone, so here the end of each
 -- statement has to do. supabase/tests/achievement-order.mjs shows the same with real transactions.
 set constraints all immediate;
 
@@ -99,17 +99,24 @@ select ok(not has_function_privilege('authenticated','private.study_date(timesta
   and not has_function_privilege('authenticated','private.record_study_day()','execute')
   and not has_function_privilege('authenticated','private.record_milestones()','execute')
   and not has_function_privilege('authenticated','private.stamp_paper()','execute')
-  and not has_function_privilege('authenticated','private.reached_milestones(uuid)','execute'),'the rest stays internal');
+  and not has_function_privilege('authenticated','private.reached_milestones(uuid)','execute')
+  and not has_function_privilege('authenticated','private.reached_streaks(uuid)','execute')
+  and not has_function_privilege('authenticated','private.take_turn(uuid)','execute'),'the rest stays internal');
 select is((select count(*)::int from pg_proc where pronamespace in ('private'::regnamespace,'public'::regnamespace)
-  and proname in ('study_date','record_study_day','reached_milestones','record_milestones','stamp_paper','study_summary') and proconfig @> array['search_path=""']),7,'every function has an empty search path');
+  and proname in ('study_date','record_study_day','reached_milestones','record_milestones','stamp_paper','study_summary','reached_streaks','take_turn') and proconfig @> array['search_path=""']),9,'every function has an empty search path');
 select is((select string_agg(oid::regprocedure::text,' ') from pg_proc where pronamespace='public'::regnamespace and proname ~ 'study_summary|milestones'),
   'study_summary()','the app has one function, and it takes nothing that could be wrong');
 select is((select string_agg(tgrelid::regclass||' '||tgname,', ' order by tgrelid::regclass::text,tgname) from pg_trigger
   where tgfoid='private.record_milestones()'::regprocedure and tgdeferrable and tginitdeferred and tgenabled='O'),
-  'activity_events events_milestones, custom_syllabus_nodes nodes_milestones_changed, custom_syllabus_nodes nodes_milestones_new, paper_attempts attempts_milestones, '||
+  'custom_syllabus_nodes nodes_milestones_changed, custom_syllabus_nodes nodes_milestones_new, paper_attempts attempts_milestones, '||
   'user_subjects subjects_milestones, user_syllabus_progress progress_milestones_changed, user_syllabus_progress progress_milestones_new',
   'everything that can change an achievement waits for the end of its transaction to record it');
-select is((select count(*)::int from pg_trigger where tgfoid='private.record_milestones()'::regprocedure),7,'and nothing else records any');
+select is((select count(*)::int from pg_trigger where tgfoid='private.record_milestones()'::regprocedure),6,'and nothing else records any');
+select is((select string_agg(tgrelid::regclass||' '||tgname,', ' order by tgrelid::regclass::text,tgname) from pg_trigger
+  where tgfoid='private.record_study_day()'::regprocedure and tgdeferrable and tginitdeferred and tgenabled='O'),
+  'calendar_events events_day, paper_attempts attempts_day, user_syllabus_progress progress_day_changed, user_syllabus_progress progress_day_new',
+  'whether a save is a study day is decided at the end of its transaction too');
+select is((select count(*)::int from pg_trigger where tgfoid='private.record_study_day()'::regprocedure),4,'and nowhere else');
 
 -- Local dates
 select is(public.t_date('America/New_York','2027-01-01 04:59:59+00'),'2026-12-31'::date,'one second before midnight, and the year');
@@ -264,14 +271,22 @@ select is(public.t_new(),'streak:100','100 days');
 select public.t_past(); select public.t_forget(true,true);
 set constraints all deferred;
 select public.t_rate('12','green'); select public.t_rate('12','red'); select public.t_rate('30','green');
-select is(public.t_codes(),'','nothing is recorded while the transaction goes on');
+select is(public.t_codes()||public.t_days(),'0','nothing is recorded while the transaction goes on');
 set constraints all immediate;
-select is(public.t_codes(),'outcomes:1','it is at the end');
+select is(public.t_codes()||' '||public.t_days(),'outcomes:1 1','it is at the end, and its three ratings make one day');
 select public.t_forget(true,true);
 set constraints all deferred;
 select public.t_rate('12','green'); select public.t_rate('12','red');
 set constraints all immediate;
 select is(public.t_codes(),'','what the same transaction took back is not');
+select public.t_past(); select public.t_forget(true,true);
+set constraints all deferred;
+select public.t_rate('12','green'); select public.t_paper();
+select public.t_admin($q$update public.user_subjects set is_archived=true where user_id='00000000-0000-4000-9000-000000000001'$q$);
+set constraints all immediate;
+select is(public.t_codes()||public.t_days(),'0','nor is work in a subject that the same transaction archives');
+select public.t_admin($q$update public.user_subjects set is_archived=false where user_id='00000000-0000-4000-9000-000000000001'$q$);
+select is(public.t_days(),0::bigint,'restoring it brings no study day');
 
 -- A change of the syllabus has a time of its own, so that no study save gets the credit
 select public.t_forget(true,true); select public.t_rate('13','green'); select public.t_later();
@@ -363,6 +378,16 @@ select ok(not public.study_summary()->'days'?(public.study_summary()->>'today'),
 select public.t_past();
 select public.t_rate('10','red'); select public.t_rate('11','red');
 select is(public.t_days(),0::bigint,'a chapter or subtopic is not an outcome');
+-- The same for a syllabus from the shared catalogue
+select public.t_admin($q$update public.user_subjects set syllabus_version_id=(select v.id from public.syllabus_versions v join public.syllabuses s on s.id=v.syllabus_id
+    join public.catalogue_subjects c on c.id=s.catalogue_subject_id where c.code='9709' limit 1) where user_id='00000000-0000-4000-9000-000000000001';
+  insert into public.syllabus_nodes(id,syllabus_version_id,node_type,title) select ('60000000-0000-4000-9000-00000000000'||n)::uuid,syllabus_version_id,t,'Shared'
+    from public.user_subjects, (values (1,'topic'),(2,'learning_outcome')) v(n,t) where user_id='00000000-0000-4000-9000-000000000001'$q$);
+select public.set_syllabus_progress('10000000-0000-4000-9000-000000000001','60000000-0000-4000-9000-000000000001',null,'red');
+select is(public.t_days(),0::bigint,'nor is a chapter of the catalogue');
+select public.set_syllabus_progress('10000000-0000-4000-9000-000000000001','60000000-0000-4000-9000-000000000002',null,'red');
+select is(public.t_days(),1::bigint,'an outcome of the catalogue counts');
+select public.t_past();
 select public.t_admin($q$update public.custom_syllabus_nodes set deleted_at=now() where id='20000000-0000-4000-9000-000000000021'$q$);
 select public.t_rate('21','red'); select public.t_rate('21','amber');
 select is(public.t_days(),0::bigint,'a deleted outcome does not count');

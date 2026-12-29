@@ -16,14 +16,13 @@ do $$ begin
   raise exception 'The tables are busy. Nothing has been changed. Run the script again.' using errcode = '55P03';
 end $$;
 
-drop trigger if exists progress_record_new_rating on public.user_syllabus_progress;
-drop trigger if exists progress_record_changed_rating on public.user_syllabus_progress;
-drop trigger if exists attempts_record_paper on public.paper_attempts;
-drop trigger if exists events_record_finished_task on public.calendar_events;
+drop trigger if exists progress_day_new on public.user_syllabus_progress;
+drop trigger if exists progress_day_changed on public.user_syllabus_progress;
+drop trigger if exists attempts_day on public.paper_attempts;
+drop trigger if exists events_day on public.calendar_events;
 drop trigger if exists progress_milestones_new on public.user_syllabus_progress;
 drop trigger if exists progress_milestones_changed on public.user_syllabus_progress;
 drop trigger if exists attempts_milestones on public.paper_attempts;
-drop trigger if exists events_milestones on public.activity_events;
 drop trigger if exists nodes_milestones_new on public.custom_syllabus_nodes;
 drop trigger if exists nodes_milestones_changed on public.custom_syllabus_nodes;
 drop trigger if exists subjects_milestones on public.user_subjects;
@@ -31,9 +30,11 @@ drop trigger if exists attempts_stamp_paper on public.paper_attempts;
 drop function if exists public.study_summary();
 drop function if exists private.study_summary();
 drop function if exists private.record_milestones();
+drop function if exists private.record_study_day();
+drop function if exists private.take_turn(uuid);
 drop function if exists private.stamp_paper();
 drop function if exists private.reached_milestones(uuid);
-drop function if exists private.record_study_day();
+drop function if exists private.reached_streaks(uuid);
 drop function if exists private.study_date(timestamptz);
 
 commit;
