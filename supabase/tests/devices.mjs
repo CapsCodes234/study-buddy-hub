@@ -32,13 +32,13 @@ export class Device {
   }
 
   /** Sends one statement and resolves when it is finished, also if the database refused it. */
-  step(sql) {
+  step(sql, seconds = 10) {
     if (this.#open) throw Error(this.name + ' is still busy.');
     let answered;
     this.#last = new Promise(resolve => { answered = resolve; });
     return new Promise((resolve, reject) => {
       const mark = `~${this.name}${++this.#steps}~`;
-      const limit = setTimeout(reject, 10_000, Error(this.name + ' is not finished after 10 seconds.'));
+      const limit = setTimeout(reject, seconds * 1_000, Error(`${this.name} is not finished after ${seconds} seconds.`));
       const end = settle => value => { clearTimeout(limit); answered(); settle(value); };
       this.#open = { mark, resolve: end(resolve), reject: end(reject), since: Date.now() };
       this.psql.stdin.write(`${sql}\n\\echo ${mark} :ERROR :LAST_ERROR_SQLSTATE\n`);
@@ -49,8 +49,8 @@ export class Device {
   async leave() { await this.#last; await this.step('rollback;'); }
 
   /** The same for a statement that has to succeed and has to record what it earns. Returns its first line. */
-  async run(sql) {
-    const answer = await this.step(sql);
+  async run(sql, seconds) {
+    const answer = await this.step(sql, seconds);
     // A step can hold several statements, and psql only tells how the last one ended.
     if (answer.refused || answer.warnings || /(^|\s)ERROR:/.test(answer.text)) throw Error(`${this.name}: ${answer.text}`);
     return answer.rows[0];

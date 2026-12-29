@@ -177,6 +177,12 @@ begin
   begin
     -- The 1 keeps it apart from the lock of public.enforce_active_subject_limit(), which is taken earlier.
     perform pg_advisory_xact_lock(hashtextextended(owner_id::text, 1));
+  exception when others then
+    raise warning 'Achievements not recorded: % %', sqlstate, sqlerrm;
+    return null;
+  end;
+  -- A block of its own. PostgreSQL gives back what a failed block has locked, and the lock above has to last until the end.
+  begin
     -- For anything else it might have to wait for. Shorter than the second after which PostgreSQL looks for deadlocks.
     set local lock_timeout = '500ms';
     -- A statement of its own, so it sees what was saved while this one waited.

@@ -51,8 +51,10 @@ const when = (condition, otherwise) => `reset role; do $$ begin
   end loop;
   raise exception '${otherwise}';
 end $$; set role authenticated;\n`;
+/** Another session of this database is doing this. The list shows the sessions of all databases on the server. */
+const another = doing => `exists (select from pg_stat_activity where ${doing} and pid <> pg_backend_pid() and datname = current_database())`;
 /** Another session has got as far as waiting with this message. */
-const waiting = message => `exists (select from pg_stat_activity where state = 'active' and query like '%${message}%' and pid <> pg_backend_pid())`;
+const waiting = message => another(`state = 'active' and query like '%${message}%'`);
 const rated = (n, item) => `exists (select from public.user_syllabus_progress where custom_syllabus_node_id = '${id(2, n, item)}')`;
 const timed = sql => `select clock_timestamp() as start \\gset\n${quiet(sql)}select 'took '||round(extract(epoch from clock_timestamp() - :'start') * 1000);\n`;
 const took = out => Number(/^took (\d+)$/m.exec(out)[1]);
@@ -325,7 +327,7 @@ students('trouble with recording never stops the work', range(1, 4).map(n => cre
     await session(old(3) + rate(3, 1) + rate(3, 2));
     const sql = `select from public.soft_delete_user_subject('${id(1, 3)}',${versionOf('user_subjects', id(1, 3))}) \\g /dev/null\n`;
     const [, second] = await Promise.all([
-      session(old(3) + `reset role; begin; select from public.user_syllabus_progress where custom_syllabus_node_id = '${id(2, 3, 2)}' for update \\g /dev/null\n` + when("exists (select from pg_stat_activity where wait_event_type = 'Lock' and query like '%soft_delete_user_subject%' and pid <> pg_backend_pid())", 'Nobody waited.') + quiet(change(3, 2, 'red')) + 'commit;', { warnings: true }),
+      session(old(3) + `reset role; begin; select from public.user_syllabus_progress where custom_syllabus_node_id = '${id(2, 3, 2)}' for update \\g /dev/null\n` + when(another("wait_event_type = 'Lock' and query like '%soft_delete_user_subject%'"), 'Nobody waited.') + quiet(change(3, 2, 'red')) + 'commit;', { warnings: true }),
       session(old(3) + when(waiting('Nobody waited'), 'The reversal did not start.') + timed(sql)),
     ]);
     t.diagnostic(`the deletion took ${took(second)} ms`);

@@ -242,20 +242,30 @@ test('changes with many rows', { timeout: 120_000 }, async t => {
     const removed = await laptop.run(removeNode(n, chapter(n, 1)));
     await matches(n, { [theSubject(n)]: removed, [outcomesOf(25)]: undefined });
   });
-  await scene(t, 'a large syllabus that PostgreSQL still takes for a small one', { outcomes: [1, 2] }, async n => {
-    // It looks at the size of its tables only now and then. Until then it plans for what they held at the last look.
-    await observer.run('analyze public.user_subjects, public.custom_syllabus_nodes, public.user_syllabus_progress, public.paper_attempts, public.activity_events;');
-    await phone.run(summary);
-    await observer.run(`insert into public.custom_syllabus_nodes(user_id,user_subject_id,node_type,title) select '${student(n)}','${subject(n)}','learning_outcome','Many' from generate_series(1,3000);
+  await scene(t, 'a large import by a student whom PostgreSQL has not counted yet', { outcomes: [1] }, async other => {
+    const n = ++last, many = (k, outcomes, ratings) => `insert into public.custom_syllabus_nodes(user_id,user_subject_id,node_type,title) select '${student(k)}','${subject(k)}','learning_outcome','Many' from generate_series(1,${outcomes});
       insert into public.user_syllabus_progress(user_id,user_subject_id,custom_syllabus_node_id,confidence_status,last_reviewed_at) select user_id,user_subject_id,id,'green',now()
-      from public.custom_syllabus_nodes where user_id = '${student(n)}' and title = 'Many' limit 2700;`);
-    await laptop.run('discard plans;');
-    for (const [device, item, plan] of [[phone, 1, 'the plan from before'], [laptop, 2, 'a new plan']]) {
+      from public.custom_syllabus_nodes where user_id = '${student(k)}' and title = 'Many' limit ${ratings};`;
+    // It counts only now and then. Until the next time it expects next to nothing from a student who wasn't there.
+    await observer.run(many(other, 300, 200));
+    await observer.run('analyze public.user_subjects, public.custom_syllabus_nodes, public.user_syllabus_progress, public.paper_attempts, public.activity_events;');
+    await observer.run(account(n, { outcomes: range(1, 4) }));
+    await phone.signIn(n);
+    await laptop.signIn(n, 'UTC');
+    // After a few calls it can keep a plan for good. This one is from before the import.
+    for (let i = 0; i < 8; i++) await phone.run(summary);
+    await observer.run(many(n, 5000, 4500));
+    // Whatever join it chooses, a save has to be quick.
+    for (const [device, item, plan, without] of [[phone, 1, 'the plan from before'], [laptop, 2, 'a new plan'], [laptop, 3, 'no hash join', 'enable_hashjoin'], [laptop, 4, 'no merge join', 'enable_mergejoin']]) {
+      await laptop.run(`discard plans; ${without ? `set ${without} = off;` : ''}`);
       const { refused, warnings, ms } = await device.step(rate(n, item));
-      t.diagnostic(`a rating among 3,000 outcomes, with ${plan}: ${ms} ms`);
+      if (without) await laptop.run(`reset ${without};`);
+      t.diagnostic(`a rating among 5,000 outcomes, with ${plan}: ${ms} ms`);
       assert.deepEqual([refused, warnings], [undefined, 0]);
       assert.ok(ms < 500, ms + ' ms');
     }
+    // Deleting so many outcomes takes seconds, as in v1.2.5: one of their foreign keys has no index. Only maintenance does it.
+    await observer.run(`delete from auth.users where id = '${student(n)}';`, 60);
   });
   await scene(t, 'the whole account is deleted while a save is open', { outcomes: [1, 2], green: [1] }, async n => {
     await phone.run('begin;');
@@ -336,6 +346,23 @@ test('trouble with recording never stops the work', { timeout: 120_000 }, async 
     await phone.run(rate(n, 1, 'red'));
     assert.deepEqual(await recorded(observer, n), {});
   });
+  // PostgreSQL gives back what a failed part of a function has locked. The lock of the account must not be among it.
+  for (const [name, failing, next, goal] of [
+    ['a reversal', n => rate(n, 1, 'red'), n => rate(n, 10), 'never reached'], ['the tenth rating', n => rate(n, 10), n => addPaper(n, 1), 'credited to it']])
+    await scene(t, `${name} that can't be recorded still finishes before the next change (ten confident outcomes: ${goal})`, { ...ten, green: range(1, 9) }, async n => {
+      await phone.run('begin;');
+      const time = await phone.study(failing(n));
+      await observer.run(lock);
+      const { refused, warnings } = await phone.step(lastStep);
+      await observer.run('commit;');
+      assert.deepEqual([refused, warnings], [undefined, 1]);
+      const saved = laptop.study(next(n));
+      await waitsForAccount(observer, laptop);
+      await phone.run('commit;');
+      await saved;
+      await matches(n);
+      assert.equal((await recorded(observer, n))[outcomesOf(10)], goal === 'never reached' ? undefined : time);
+    });
   await scene(t, 'another device hangs at its last step', { ...ten, green: range(1, 8) }, async n => {
     await phone.run('begin;');
     const first = await phone.study(rate(n, 9));
