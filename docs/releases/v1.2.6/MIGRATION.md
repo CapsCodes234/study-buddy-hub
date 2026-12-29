@@ -1,6 +1,6 @@
 # Study streaks: database design
 
-This page was written before the migration and revised after five independent reviews. It covers `20261228131500_study_streaks.sql`, the only database change in v1.2.6. The rules for students are in [MOTIVATION.md](../../MOTIVATION.md).
+This page was written before the migration and revised after six independent reviews. It covers `20261228131500_study_streaks.sql`, the only database change in v1.2.6. The rules for students are in [MOTIVATION.md](../../MOTIVATION.md).
 
 ## What was there
 
@@ -70,7 +70,7 @@ After travelling west a day later than today can already be recorded. "Today is 
 
 A save first looks whether its date is stored already. Then there is nothing left to decide, because a stored day stays whatever happens to the work. The save waits for nobody. Only the first study save of a date takes its turn, as described [below](#how-study-days-and-achievements-are-recorded). So saves at the same moment normally store a date once.
 
-The index isn't unique, on purpose. A save that didn't get its turn in time stores its day without it, and then a date can have two rows. With a unique index it would have to wait for the other save again, and would fail if that takes too long. Every date is counted once.
+The index isn't unique, on purpose. A save that [didn't get its turn](#if-recording-fails) stores its day without it, and then a date can have two rows. With a unique index it would have to wait for the other save again, and would fail if that takes too long. Every date is counted once.
 
 Streaks are worked out from all days there are. Two saves with neighbouring dates therefore complete a streak whichever comes first.
 
@@ -104,7 +104,7 @@ Now each change records all of this itself, as its very last step:
 
 | Question | Answer |
 | --- | --- |
-| In which order do changes count? | In the order in which they are saved. Only one change of an account can be between steps 2 and 4, unless another one [has given up waiting](#if-recording-fails). PostgreSQL gives a lock back [after the change has become visible](https://doxygen.postgresql.org/xact_8c_source.html). Start times, sequences and transaction numbers play no part, because none of them tells this order |
+| In which order do changes count? | In the order in which they are saved. Only one change of an account can be between steps 2 and 4, unless another one [didn't get its turn](#if-recording-fails). PostgreSQL gives a lock back [after the change has become visible](https://doxygen.postgresql.org/xact_8c_source.html). Start times, sequences and transaction numbers play no part, because none of them tells this order |
 | Was it study? What has been reached? | What the records show at step 3. The statements begin when the lock is held, so they see every earlier change and their own, and nothing unfinished. That is exactly what this change leaves behind |
 | Which change reached it? | This one, alone or as the last of several. Everything that was true before is recorded already, by the changes before it or by the migration |
 | Which time does it get? | The start of this change. Two saves that overlap can therefore have times in the opposite order. If an earlier recording failed, a study save uses the time of the save that earned it |
@@ -127,7 +127,7 @@ A change to the syllabus or to a subject has a time that no study save has. So n
 
 #### Waiting
 
-The lock is the last one a change takes that another change of the student can hold as well. Whoever holds it needs nothing more from them, so waiting for it can't become a deadlock between the two. Each wait has a limit:
+The lock is the last one a change takes that another change of the student can hold as well. Whoever holds it needs nothing more from them, so two changes don't end up in a deadlock over it. Each wait has a limit:
 
 | A change waits for | At most | If it takes longer |
 | --- | --- | --- |
@@ -136,23 +136,48 @@ The lock is the last one a change takes that another change of the student can h
 | a table that its achievements need, if something has locked it as a whole | half a second | The day is stored, unless it needs the same table. Achievements follow later |
 | the account itself, if somebody is just deleting it | half a second | Neither a day nor achievements |
 
-It tries once for all of its rows. For its day, a save needs the table of study days and those of its own subject and outcome, and no others. So something that has locked the papers can't cost a rating its study day. Achievements are worked out from subjects, outcomes, ratings and papers together, so each of these tables can delay them.
+It tries once for all of its rows. For its day, a save needs the table of study days and the tables of its own kind of work:
+
+| Study save | Tables that its study day needs |
+| --- | --- |
+| Rating | study days, subjects, ratings and **both** tables of outcomes |
+| Marked paper | study days, subjects and papers |
+| Finished task | study days, planner entries and, if the task has a subject, subjects |
+
+So something that has locked the papers can't cost a rating its study day. Achievements are worked out from subjects, outcomes, ratings and papers together, so each of these tables can delay them.
+
+**A rating needs one table more than it should.** Outcomes are kept in two tables: `custom_syllabus_nodes` holds the student's own syllabus, `syllabus_nodes` the shared one. Each rating belongs to an outcome in one of them, and the app only rates outcomes of the student's own syllabus. But the check waits for both tables and reads both. So if something locks the shared table as a whole for more than a second, a changed rating is saved without its study day, although it has nothing to do with that table. [Measured](VALIDATION.md#sixth-review): the rating was stored after 1,008 ms and its achievement was recorded, but its study day was missing. The next study save on that date adds the day. If there is none, it stays missing.
+
+The app doesn't lock whole tables like this. A later migration or maintenance by hand can.
 
 These limits belong to single waits, because PostgreSQL applies `lock_timeout` to each lock anew. They don't limit the time of a change as a whole: waits can add up, and the work itself takes time too. The time limit for a request doesn't cover this step either, because PostgreSQL stops that clock before it commits.
 
 A turn normally takes milliseconds, see [the measured times](VALIDATION.md#cost-of-recording). Still, three seconds can pass in ordinary use. The wait covers the whole queue, so many changes of one account at the same moment, a very large workspace, a busy server or a slow disk can use them up. How often that happens in production isn't known.
 
-A change can also be cancelled while it waits, for example because the server restarts or somebody ends its connection. An error in recording is caught, a cancellation isn't. PostgreSQL then undoes the whole change, the student's work included. The app treats it like any other save that failed.
+A change can also be cancelled while it waits. That is [something else than an error in recording](#if-recording-fails), because it undoes the student's work as well.
 
-None of this rules out every deadlock. Somebody who locks several tables by hand can still cause one. And if an account is deleted while one of its saves is waiting for it, PostgreSQL can take the two for a deadlock. It then refuses the deletion, not the save, and the deletion has to be repeated.
+None of this rules out every deadlock. Somebody who locks several tables by hand can still cause one. And if an account is deleted while one of its saves is running, the two can end up waiting for each other. PostgreSQL then aborts one of them so that the other can go on. **It can be either one**, and [its manual](https://www.postgresql.org/docs/17/explicit-locking.html#LOCKING-DEADLOCKS) says that nobody should rely on which:
+
+- If it is the deletion, it ends with an error and has to be repeated.
+- If it is the save, nothing of it is stored. The app treats it like any other save that failed.
+
+In the tests of the last step, the deletion was refused and the student's work was stored. In a constructed case with a save that was still writing, it was once the one and once the other, [with v1.2.5 as well](VALIDATION.md#sixth-review). These are observations, not guarantees. Students can't delete accounts in the app.
 
 Each account has its own lock, so students never wait for each other here.
 
 #### If recording fails
 
-A change that is refused, undone or cancelled takes its recording with it. If only the recording fails, the change is saved and the database log gets a warning. If it had its turn, it also keeps its place in the order, because the lock stays until the change is visible. What is missing and still true is added later: a day by the next study save on that date, a streak by the next new study day, any other achievement by the next change that takes part. A summary adds all achievements. Four limits remain. The alternative would be to refuse the student's work.
+A change that is refused or undone takes its recording with it. At its last step, three things have to be told apart:
 
-**A study day can be missing.** That happens if adding it fails and no other study save follows on that date. Adding it fails when [one of the tables it needs](#waiting) is locked as a whole for more than a second, or when somebody is just deleting the account. The second case matters only if the deletion is then undone.
+| What goes wrong | The student's work | Study day and achievements |
+| --- | --- | --- |
+| **The change doesn't get its turn.** Normally because the three seconds are over. But `private.take_turn()` also catches every other error that PostgreSQL reports while it takes the lock, for example a deadlock that it has found. Only a cancellation gets through | Saved, with a warning in the database log | The day is judged without the order, by what can be seen at that moment. That is a best effort and can be wrong, see the last limit below. Achievements follow later |
+| **The recording fails,** for example because a table is locked | Saved, with a warning in the database log | What failed is missing for now. If the change had its turn, it keeps its place in the order, because the lock stays until the change is visible |
+| **The change is cancelled,** its connection ends, or the server stops | Not saved. No part of this design catches that, so PostgreSQL undoes the whole change. The app treats it like any other save that failed | Undone with it |
+
+What is missing and still true is added later: a day by the next study save on that date, a streak by the next new study day, any other achievement by the next change that takes part. A summary adds all achievements. Four limits remain. The alternative would be to refuse the student's work.
+
+**A study day can be missing.** That happens if adding it fails and no other study save follows on that date. Adding it fails when [one of the tables it needs](#waiting), for a rating also the shared table of outcomes, is locked as a whole for more than a second, or when somebody is just deleting the account. The second case matters only if the deletion is then undone.
 
 **An achievement can be lost.** That needs two things: recording fails when it is reached, and its evidence is removed before anything makes up for the failure. v1.2.6 asks for a summary after every study save. Older versions never ask, so there it takes the next change. A streak can't be lost this way, because its days stay.
 
@@ -164,12 +189,13 @@ A change that is refused, undone or cancelled takes its recording with it. If on
 | The same outcome is rated down and confident again | The later rating |
 | A change to the syllabus or to a subject | That change |
 
-**The answer can be that of the wrong moment.** A change that gives up waiting for its turn is saved before the one it waited for, and can't see what that one does. If the other one is just archiving the subject, a study day counts that shouldn't. If it is just restoring it, the day is missing. If the change that gave up took something away, the other one may have counted that already. Then an achievement is recorded that was never quite true. All of this needs a wait of more than 3 seconds, see [above](#waiting).
+**The answer can be that of the wrong moment.** A change that doesn't get its turn is normally saved before the one it waited for, and can't see what that one does. If the other one is just archiving the subject, a study day can count that shouldn't. If it is just restoring it, the day can be missing. If the change without a turn took something away, the other one may have counted that already. Then an achievement is recorded that was never quite true. Normally this takes a wait of more than three seconds. Any other error that is caught while the lock is taken has the same effect.
 
 #### For later migrations
 
 - One that changes rows of these tables and then alters the same table has to run `set constraints all immediate` in between. Otherwise PostgreSQL stops it because of the waiting triggers.
 - A function that does several kinds of work in one transaction has to change subjects and outcomes first, then ratings and papers, as today's functions do. The first row that takes part decides whether achievements are credited to a study save or to a change of the syllabus.
+- A migration that locks one of the [tables of a study day](#waiting) as a whole for more than a second can cost the saves of that moment their study day. For ratings that includes the shared `syllabus_nodes`.
 - Whatever decides if work counts, such as `is_archived` or the kind of an outcome, needs a trigger that takes part. A new column of that kind needs one too.
 - All of this relies on the isolation level `read committed`, which the API uses. In a stricter one, a change that waited for its turn wouldn't see what was saved meanwhile.
 - `private.take_turn()` must not be called in a block that catches errors. PostgreSQL gives back what such a block has locked when it fails.
@@ -218,10 +244,10 @@ Each account gets one small row a day and one for each achievement. With 300 out
 
 ## Applying it to production
 
-Only the owner does this, after approving the migration. Each step needs the one before it. The backup in step 1 and the signed-in check in step 6 are mandatory, and nothing in this document stands in for them.
+Only the owner does this, after approving the migration. Each step needs the one before it. The backup in step 1 and the [signed-in check](#the-signed-in-check) in step 6 are mandatory, and nothing in this document stands in for them.
 
 1. Connect the drive with the second copy. Run `npm run backup -- create`, then `npm run backup -- verify` and enter the passphrase, then `npm run backup -- status`. Stop unless status names **this new file** as opened today, reports the second copy as intact and lists nothing to do. That an earlier backup was opened doesn't count.
-2. Check that the hosted gateway lets browsers send the new header. v1.2.6 sends it with study saves, so a refusal would stop the saves themselves. All four lines must contain `x-time-zone`. Otherwise stop. This asks only what a browser may send. It says nothing about whether a signed-in save arrives, which is step 6:
+2. Check that the hosted gateway lets browsers send the new header. v1.2.6 sends it with study saves, so a refusal would stop the saves themselves. All four lines must contain `x-time-zone`. Otherwise stop. This asks only what a browser may send. It says nothing about whether the time zone of a signed-in save arrives, which is step 6:
 
    ```powershell
    "rpc/set_syllabus_progress", "rpc/set_planner_completion", "paper_attempts", "rpc/study_summary" | ForEach-Object { "$_ : " + (Invoke-WebRequest -UseBasicParsing -Method Options -Uri "https://rrvtqzjzzbidkrezqxbr.supabase.co/rest/v1/$_" -Headers @{ Origin = "https://study-buddy-hub.vercel.app"; "Access-Control-Request-Method" = "POST"; "Access-Control-Request-Headers" = "x-time-zone" }).Headers["Access-Control-Allow-Headers"] }
@@ -240,11 +266,34 @@ Only the owner does this, after approving the migration. Each step needs the one
    ```
 
 5. Check with a read-only query that there are 23 migrations, 11 new triggers and no unexpected change in policies or records. New rows are in `user_milestones` only.
-6. Check signed-in saves with the new header on the hosted project. This needs its own approval, because it creates a made-up account there and saves with it. Never use a student's account. Open the preview of the reviewed commit on a device whose time zone has another date than UTC at that moment. Rate an outcome, record a marked paper and finish a task. All three have to be saved with `x-time-zone` in the request, and the streak has to count the device's date. Then delete the account and confirm that nothing of it is left. If anything differs, don't merge. Students stay on v1.2.5, which doesn't send the header.
+6. Do [the signed-in check](#the-signed-in-check) on the hosted project. It needs its own approval, because it creates three made-up accounts there and saves with them. If anything differs, don't merge. Students stay on v1.2.5, which doesn't send the header.
 7. Merge v1.2.6. Students get it through "Update now", as always.
 8. Make a new backup. A backup can only be restored to a project with the same migrations.
 
 Students can keep working during all of this. Between steps 4 and 7 their study days are already counted, in UTC and unseen.
+
+### The signed-in check
+
+It shows that the time zone of a signed-in save really reaches the hosted database. Ratings, marked papers and finished tasks take different ways there, so each has to prove it on its own. **Each one is therefore the first study save of its own account.** Once a date is stored, a later save on it adds nothing, and a fault in its time zone could stay unnoticed.
+
+1. Choose a time zone in which it is another date than in UTC at that moment, or a lost time zone can't be noticed. From 10:00 UTC on, `Pacific/Kiritimati` is a day ahead. Before 11:00 UTC, `Pacific/Pago_Pago` is a day behind.
+2. Make three made-up accounts, one each for the rating, the paper and the task. Never use a student's account.
+3. Open the preview of the reviewed commit in a browser with that time zone and sign in with the first account. Prepare what the save needs: a subject with an outcome, or a planner task for today. None of this is study. The app has to show a streak of 0 and no study day yet.
+4. Do the one save: rate an outcome, record a marked paper, or finish the task. Nothing else that counts as study.
+5. Compare all three places:
+
+   | Where | What has to be there |
+   | --- | --- |
+   | The request of the save: `rpc/set_syllabus_progress`, `paper_attempts` or `rpc/set_planner_completion` | An answer of 200 or 201, the student's sign-in, and `x-time-zone` with the chosen zone |
+   | The stored day, read with a query for this account only | Exactly one row with `event_type = 'study_day'`. Its `study_date` is the date in the chosen zone, not that of UTC, and its `entity_type` is `rating`, `paper` or `task` |
+   | The next answer of `rpc/study_summary`, asked with the same sign-in and zone | `today` is the date in the chosen zone, `days` holds this date and no other, and `current`, `best` and `total` are 1 |
+
+   The number in the app isn't enough. When the time zone was taken away on purpose in a rehearsal, the paper was stored with the date of UTC, and the streak still said 1. Only the stored day and `days` showed the fault.
+
+6. Repeat steps 3 to 5 with the other two accounts.
+7. Close all windows of the three accounts and delete them. If a deletion ends with an error, [repeat it](#waiting). Then confirm that nothing of them is left.
+
+This was rehearsed on the local stack with all three kinds of saves, see [the checks](VALIDATION.md#sixth-review). It hasn't been done on the hosted project yet.
 
 ## Undoing it
 

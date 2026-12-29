@@ -2,7 +2,7 @@
 
 Checked on 28 and 29 December 2026, on a Windows computer with Node 24 and Edge, using made-up records only. The migration ran on an isolated local database and in CI, never on the hosted project. No hosted account was created and no hosted record was read or changed.
 
-Five independent reviews found defects: eight in the first version (`5650a92`), eleven in the second (`0c71b65`), three in the third (`04c3ce2`), three in the fourth (`864e412`) and one in the fifth (`f48ab7e`), together with a gap in the tests that had hidden it. All were reproduced on the reviewed version, and all have permanent tests. Twice the design itself was the cause, so that part was replaced instead of patched: [messages](#what-was-simplified) after the second review and the [recording of achievements](#fourth-review) after the fourth. The [fifth](#fifth-review) kept that design and extended it to study days.
+Five independent reviews found defects: eight in the first version (`5650a92`), eleven in the second (`0c71b65`), three in the third (`04c3ce2`), three in the fourth (`864e412`) and one in the fifth (`f48ab7e`), together with a gap in the tests that had hidden it. The [sixth](#sixth-review) (`54f857f`) found no defect in ordinary use. It named one dependency that isn't needed and two statements that promised too much. All defects were reproduced on the reviewed version, and all have permanent tests. Twice the design itself was the cause, so that part was replaced instead of patched: [messages](#what-was-simplified) after the second review and the [recording of achievements](#fourth-review) after the fourth. The [fifth](#fifth-review) kept that design and extended it to study days.
 
 | Check | Result |
 | --- | --- |
@@ -24,6 +24,30 @@ Five independent reviews found defects: eight in the first version (`5650a92`), 
 | Size compared with v1.2.5 | 3.1 KB more to download, compressed |
 
 Everything that uses the database was repeated on the final version of the migration. The app itself has not changed since the corrections of the second review, and its build is the same byte for byte. So the browser suite and the update tests, which work with made-up answers instead of a database, were not repeated on this computer after the fifth review. Their results are those of `f48ab7e`.
+
+## Sixth review
+
+The sixth review found the order of study days and achievements sound. It named one dependency that isn't needed and two statements in these documents that promised too much, and it asked for a stricter check on the hosted project. The owner has accepted the dependency, and the best effort when a change doesn't get its turn, for the controlled student pilot. Both are exceptions, not guarantees. **Only documents have changed since the reviewed version `54f857f`.** The migration, the undo script, the app, the tests, the packages and the build settings are the same byte for byte, so the results on this page still apply.
+
+| Finding | What the documents say now |
+| --- | --- |
+| A rating depends on both tables of outcomes, although it belongs to one of them | [What each save needs](MIGRATION.md#waiting), and what it costs if the shared table is locked. The permanent tests don't cover this case. It was measured separately |
+| A change is judged without the order after every error that is caught while it takes its turn, not only after three seconds | [Three things that can go wrong](MIGRATION.md#if-recording-fails), and which of them undoes the student's work |
+| Nothing settles which of the two PostgreSQL aborts if an account is deleted during a save | [Either can be hit](MIGRATION.md#waiting) |
+| In the check on the hosted project, one kind of save could have hidden a fault in another | [Each kind](MIGRATION.md#the-signed-in-check) is the first study save of an account of its own |
+
+To make sure that the new wording is true, this was tried on local copies of the database, with v1.2.5 as well where possible. These are observations in constructed cases:
+
+| Case | Result |
+| --- | --- |
+| The rating of the student's own outcome is changed while something has locked the shared table `syllabus_nodes` as a whole | Stored after 1,008 ms, its achievement recorded, its study day missing. With `f48ab7e` the same |
+| PostgreSQL finds a deadlock while a save waits for its turn | The error (`40P01`) is caught. The save is stored after 1.0 second with a study day that was judged without the order. Its achievements are missing at first |
+| An account is deleted while a save is still writing and then needs the account as well. The save had waited first | PostgreSQL aborted the save after 1.0 second, and nothing of it was stored. The deletion went on. With v1.2.5 the same |
+| The same, but the deletion had waited first | PostgreSQL refused the deletion after 1.0 second. The save was stored. With v1.2.5 the same |
+
+The signed-in check for the hosted project was rehearsed on the local stack, with the unchanged code of the app and the time zone `Pacific/Kiritimati`. A rating, a marked paper and a finished task were each the first study save of a made-up account. All three were stored with 30 December while it was still 29 December in UTC, and the summary said the same. Two faults put in on purpose were noticed: a time zone that gets lost on the way, and another kind of save that comes first. With the lost time zone, the number in the app still looked right. Two of the five runs had to be repeated: once the local tools answered too slowly, and once the made-up task had the wrong date.
+
+The migration was also applied with the line endings of a Windows checkout. It made exactly the same functions and triggers.
 
 ## Fifth review
 
@@ -57,8 +81,8 @@ In 280 short random rounds, one device studies, another one archives, restores o
 
 - **The revised tests hid a fault at first.** To write down the real order, their log used the lock of the account. So a change that had forgotten to take its turn still seemed to wait, and three of the [faults put in on purpose](#faults-put-in-on-purpose) went unnoticed. The log has a lock of its own now, and all three are caught.
 - **A table that only the study day needs could cost the achievements.** If something had locked it as a whole, the new version took that for a locked account and didn't try to record them. It now waits for the tables first.
-- **A table that a save doesn't need could cost its study day.** The first complete version of this correction (`0d943c5`) looked at ratings, papers and tasks for every save. If something had locked the papers as a whole, a rating lost its study day, which didn't happen with `f48ab7e`. No review has seen that version. It came up when the accepted limits were compared with the code. Now each save looks only at its own tables, and eleven new cases lock every other one in turn.
-- **PostgreSQL can refuse to delete an account.** It looks for a deadlock once, one second after the deletion began to wait. If a save is waiting for the account at just that moment, the deletion ends with an error and has to be repeated. The save is stored with everything it reached. This was so with `f48ab7e` too, but only for a new achievement on a date that counted already. Students can't delete accounts in the app.
+- **A table that a save doesn't need could cost its study day.** The first complete version of this correction (`0d943c5`) looked at ratings, papers and tasks for every save. If something had locked the papers as a whole, a rating lost its study day, which didn't happen with `f48ab7e`. No review has seen that version. It came up when the accepted limits were compared with the code. Now each save looks only at the tables of its own kind of work, and eleven new cases lock tables of the other kinds in turn. One dependency that isn't needed is left, see [the sixth review](#sixth-review).
+- **The deletion of an account and a save can end in a deadlock.** In the tested case, the deletion had already waited for most of a second when the save came to its last step. The deletion ended with an error and had to be repeated, and the save was stored with everything it reached. That it hits the deletion [isn't guaranteed](#sixth-review). This was so with `f48ab7e` too, but only for a new achievement on a date that counted already. Students can't delete accounts in the app.
 
 ## Fourth review
 
@@ -206,9 +230,10 @@ Measured in repeated runs on the local database, with real connections that were
 | Another save on the same date is at its last step | As long as that one still needs | One study day, stored once |
 | The whole table of achievements is locked | 509 to 588 ms | The change is stored, and so is its study day. What it reached is recorded later |
 | The table of study days is locked as a whole, or another one that only the day needs | 1,008 to 1,054 ms | The save is stored without its day, and its other achievements are recorded. The next study save on that date adds the day. If there is none, it stays missing |
-| A table is locked that the save doesn't need for its day | 6 to 553 ms | The day and its streak are recorded. If the other achievements need that table, they follow later |
+| The shared table of outcomes is locked while the rating of the student's own outcome is changed | 1,008 ms | The same. The rating [wouldn't need this table](MIGRATION.md#waiting), but the check does |
+| A table of another kind of work is locked | 6 to 553 ms | The day and its streak are recorded. If the other achievements need that table, they follow later |
 | A table is locked that the day and the achievements both need, such as that of the outcomes while a rating is changed | about 1,510 ms | The save is stored, and both follow later |
-| Somebody is deleting the account | 515 to 519 ms if a day or an achievement is new, otherwise about 10 ms | The save is stored. If the deletion is undone, the next save adds the day and a summary the achievements |
+| Somebody is deleting the account | 515 to 519 ms if a day or an achievement is new, otherwise about 10 ms | In the tested order the save is stored, which [isn't guaranteed](#sixth-review). If the deletion is undone, the next save adds the day and a summary the achievements |
 | Another device stops at its last step and stays there | 3,047 ms | The save is stored with its study day, judged by what could be seen. What else it reached is recorded later |
 
 Each of these tables was locked in turn for five kinds of saves, with `f48ab7e` as well. The new version recorded every study day that `f48ab7e` recorded and never waited clearly longer.
@@ -276,5 +301,5 @@ Before that:
 
 - **Real phones and tablets, Safari and Firefox.** Sizes, touch and time zones were simulated in Edge.
 - **A real screen reader.**
-- **The hosted database.** It gets the migration only after the owner's approval. Its gateway answers an OPTIONS request without an account that browsers may send the new header. That doesn't show that a signed-in save with it goes through, or that the time zone arrives. This check is [a mandatory step](MIGRATION.md#applying-it-to-production) before the release and needs the owner's separate approval. The times above come from a local computer, so they say nothing about the hosted one.
+- **The hosted database.** It gets the migration only after the owner's approval. Its gateway answers an OPTIONS request without an account that browsers may send the new header. That doesn't show that a signed-in save with it goes through, or that the time zone arrives. [The signed-in check](MIGRATION.md#the-signed-in-check) for that is mandatory before the release and needs the owner's separate approval. So far it was only rehearsed locally. The times above come from a local computer, so they say nothing about the hosted one.
 - **A streak over several real days.** Earlier days were put into the test database.
