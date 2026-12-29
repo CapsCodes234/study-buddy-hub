@@ -1,6 +1,6 @@
 # Study streaks: database design
 
-This page was written before the migration and revised after three independent reviews. It covers `20261228131500_study_streaks.sql`, the only database change in v1.2.6. The rules for students are in [MOTIVATION.md](../../MOTIVATION.md).
+This page was written before the migration and revised after four independent reviews. It covers `20261228131500_study_streaks.sql`, the only database change in v1.2.6. The rules for students are in [MOTIVATION.md](../../MOTIVATION.md).
 
 ## What was there
 
@@ -21,11 +21,11 @@ Study work is saved in three ways: ratings through `set_syllabus_progress`, mark
 | Function `private.study_date(moment)` | The one place that turns a server time into the student's date |
 | Function `private.record_study_day()` and four `after` triggers | Adds the day in the same transaction as the saved work, and does nothing else |
 | Function `private.reached_milestones(account)` | Works out from the stored records what has been achieved, and by which save |
-| Function `private.keep_milestones()` and six triggers | Records what has been reached before a change can take it away, see [below](#before-something-changes) |
+| Function `private.record_milestones()` and seven deferred triggers | Records what has been reached as the last step of a change, see [below](#how-achievements-are-recorded) |
 | Function `private.stamp_paper()` and a `before insert` trigger | A student's new paper gets the server's time in `created_at`, whatever the request says |
-| Function `study_summary()` | Records new achievements, then returns the streaks, the last days and all achievements. A thin public function that calls a private one |
+| Function `study_summary()` | Returns the streaks, the last days and all achievements, and makes up for a recording that failed. A thin public function that calls a private one |
 
-No table, policy, existing function or table permission changes. No row is changed or added when the migration runs.
+No table, policy, existing function or table permission changes, and no existing row. The migration adds rows to one table only: `user_milestones` gets what students have reached so far, see [existing students](#existing-students).
 
 ### Which saves count
 
@@ -59,66 +59,116 @@ After travelling west a day later than today can already be recorded. "Today is 
 
 A save first looks whether its day is there. Two saves at the same moment can't see each other, so both may store the day. That is deliberate. A unique index would make the second save wait until the first one has ended, and its day would be missing if it gave up waiting and the first one then failed. So a date can have two rows, and every date is counted once.
 
-Nothing takes a lock for an account, and no save waits for another save's study day. Streaks are worked out when they are read, from all days there are. Two saves with neighbouring dates therefore complete a streak whichever comes first.
+No save waits for another save's study day. Streaks are worked out when they are read, from all days there are. Two saves with neighbouring dates therefore complete a streak whichever comes first.
 
-One wait is left. If something locks the whole table `activity_events`, such as another migration, a save waits up to 1 second for it. Then it goes through without its day.
+If something locks the whole table `activity_events`, such as another migration, a save waits up to 1 second for it, and up to half a second more at its last step. Then it goes through without its day.
 
 ### Achievements
 
-Everything one save stores carries the same time, the start of its transaction. `user_milestones` keeps that time with each achievement:
+`user_milestones` keeps each achievement once, with the time of the change that reached it. Everything one change stores carries the same time, the start of its transaction.
 
-| Achievement | Carries the time of |
+| Achievement | Reached by |
 | --- | --- |
-| 10 confident outcomes | the tenth of them, in the order of their ratings |
-| 5 marked papers | the fifth recorded |
-| Chapter or subject | the last of its outcomes to be rated |
-| Streak of 7 days | whichever of its first 7 days was stored last |
+| 10 confident outcomes | the save that made it ten |
+| 5 marked papers | the save of the fifth |
+| Chapter or subject | the save of its last open outcome, or the change to the syllabus that left none open |
+| Streak of 7 days | the save that added the last missing day, in whatever order the dates arrived |
 
-`study_summary()` adds what is new and always returns the whole list. A row is never removed or repeated, and its time never changes.
+`study_summary()` always returns the whole list. A row is never removed or repeated, and its time never changes.
 
 The times come from the server only. `set_syllabus_progress` and the study days set their own. Papers are inserted directly by the app, so a request could name any `created_at`. A trigger now replaces it for signed-in students. `attempt_date`, the date of the paper, stays as the student entered it. Existing papers are not changed, and neither are papers in a restored backup, which runs without a student. A time that a made-up request stored before the migration can't be recognised afterwards.
 
-### Before something changes
+### How achievements are recorded
 
-The saved records are the evidence of an achievement. They hold it from the moment of the save, in the same transaction, whether or not a device ever asks. The first version of this design overlooked that a later change can destroy the evidence before anyone has asked. So the database records what has been reached right before such a change:
+An achievement that was true in the saved records at any time has to stay, with the time of the change that reached it. That must also hold when two devices save at the same moment.
 
-| Change | Recorded before it | Recorded after it |
-| --- | --- | --- |
-| A confident rating is changed, saved again or removed | Yes | |
-| A paper is deleted | Yes | |
-| Outcomes or chapters are added | Yes | |
-| Outcomes or chapters are moved or deleted | Yes | Yes |
-| A subject is archived, restored or deleted | Yes | Yes |
+Two earlier versions failed at this. The first worked achievements out when a device asked, the second right before a change could take them away. Both looked while other changes of the student could still be unfinished. So an overlap could lose an achievement or credit the wrong change, and a change that tried several times could be refused by PostgreSQL.
 
-What is recorded before the change carries the times of the saves that earned it. What is new after it was completed by the change itself, for example by deleting the last open outcome of a chapter, and carries the time of the change. No study save has that time, so no device announces it as its own.
+Now each change records its achievements itself, as its very last step:
 
-- **Why not at each save.** Two saves at the same moment can't see each other. If together they complete a chapter, neither would record it without a lock for the account. Before a later change, both are stored and visible. Saves that add a rating, a paper or a task also stay as they were: they never touch the table of achievements.
-- **Older versions** never ask for a summary. Their changes are covered, because this happens in the database.
-- **A change that fails or is undone** takes its recording with it. The records are still there then, and so is the evidence.
-- **Overlapping changes.** If a goal is reached on one device in the same milliseconds in which another device reverses a rating it needs, the order decides. When the reversal counts as first, the goal was never reached.
+1. The change does its work as before. Nothing about achievements happens yet.
+2. PostgreSQL begins to commit and runs the deferred triggers. The first one takes a lock for the account.
+3. A new statement works out what the saved records show now, with this change in them, and adds what is missing.
+4. PostgreSQL makes the change durable and visible to others. Then it gives the lock back.
 
-No lock for an account is needed. Recording can wait for another transaction that is adding the same achievement, or for a lock on the whole table. It gives up after half a second and the student's change goes through. PostgreSQL looks for deadlocks after a full second, so it never has to end a student's change because of this.
+| Question | Answer |
+| --- | --- |
+| In which order do changes count? | In the order in which they are saved. Only one change of an account can be between steps 2 and 4, and PostgreSQL gives a lock back [after the change has become visible](https://doxygen.postgresql.org/xact_8c_source.html). Start times, sequences and transaction numbers play no part, because none of them tells this order |
+| What has been reached? | What the records show at step 3. The statement begins when the lock is held, so it sees every earlier change and its own, and nothing unfinished. That is exactly what this change leaves behind |
+| Which change reached it? | This one, alone or as the last of several. Everything that was true before is recorded already, by the changes before it or by the migration |
+| Which time does it get? | The start of this change. Two saves that overlap can therefore have times in the opposite order. If an earlier recording failed, a study save uses the time of the save that earned it |
+| Who shows a message? | That is separate. The app shows one for an achievement that carries the time of one of its own saves |
 
-**The remaining limit.** If recording fails, the achievement is lost only if all of this comes together: no device has asked since it was earned, the change takes its evidence away, and the table of achievements is locked for more than half a second or recording fails for another reason. The database log gets a warning. The alternative would be to refuse the student's change. After a failure where the evidence remains, the next change or summary records it. If only the recording after a change to the syllabus fails, a chapter it completed later carries the time of its last rating.
+#### Which changes take part
+
+All that can add to an achievement or take away from one:
+
+- a confident rating that is given, changed or removed
+- a new study day
+- papers that are added or deleted
+- outcomes that are added, moved or deleted
+- subjects that are archived, restored or deleted
+
+Those that only take away are just as important. Without them, a reversal could slip in between another change's step 3 and step 4. Everything else never touches the lock: other ratings on the same day, notes, new names, the marks of a paper, and the summary. Students can't change these records in any other way. No function deletes rows outright, and the tables accept only new outcomes and papers directly.
+
+A change to the syllabus or to a subject has a time that no study save has. So no device announces what it completes.
+
+#### Waiting
+
+The lock is the last one a change takes. Its holder needs nothing any more that another change of the student holds, so waiting for it can't become a deadlock between the two. A change waits up to 3 seconds for other saves at this step, which take milliseconds each, and up to half a second for anything else, such as a table that is locked as a whole. It tries once, however many rows it has. See [the measured times](VALIDATION.md#waiting). The time limit for a request doesn't cover this step, because PostgreSQL stops that clock before it commits. None of this rules out every deadlock or limits the time of a change as a whole. Somebody who locks several tables by hand can still cause one, for example.
+
+Each account has its own lock, so students never wait for each other here.
+
+#### If recording fails
+
+A change that is refused, undone or cancelled takes its recording with it. If only the recording fails, the change is saved and the database log gets a warning. The next change that takes part, or the next summary, then records what is still true. Three limits remain. The alternative would be to refuse the student's work.
+
+**An achievement can be lost.** That needs two things: recording fails when it is reached, and its evidence is removed before anything makes up for the failure. v1.2.6 asks for a summary after every study save. Older versions never ask, so there it takes the next change.
+
+**The credit can go elsewhere.** The time of an achievement that is made up for is worked out from the records as they are then:
+
+| After a failure, the first thing that happens | Who gets the credit |
+| --- | --- |
+| Another study save or a summary | The study save that reached it, as it should be. If a change to the syllabus or to a subject had completed it, an earlier study save |
+| The same outcome is rated down and confident again | The later rating |
+| A change to the syllabus or to a subject | That change |
+
+**An achievement can be recorded that was never quite true.** A change that gives up waiting for the lock is saved before the one it waited for. If it took something away, the other one has counted that already. The other one would have to stop for 3 seconds at its last step. The app can't cause that, because all that is left there is to write the change to the disk.
+
+#### For later migrations
+
+One that changes rows of these tables and then alters the same table has to run `set constraints all immediate` in between. Otherwise PostgreSQL stops it because of the waiting triggers.
+
+### Other designs that were tried
+
+| Design | Result on the local database |
+| --- | --- |
+| The same lock at the start of every change | Correct as well, and the waiting was about the same. But the functions that save study work would all have to change, the undo would have to change them back, and a later function that forgets the lock would break the order without a sign. A change that waits for something else would also hold up the whole account |
+| The same lock in ordinary triggers | Without a time limit, PostgreSQL refused one of two overlapping changes in two of eight cases. With half a second, three of eight cases lost an achievement or its time |
+| A journal of all changes, worked through later | Sequence, transaction number, start time and write time all gave wrong results, because none of them tells the order in which changes were saved. This database doesn't keep commit times, and switching them on needs a restart. With the lock a journal would be correct, but no longer needed |
+| Serializable transactions | 100 of 120 ordinary ratings from four devices were refused. v1.2.4 and v1.2.5 show that as an error |
+| Counters that are kept up to date | Not tried. They need the same lock in the same place as ordinary triggers, and they can drift from the records |
+
+### Messages
 
 The app remembers the times of the saves that this page has finished. An achievement with one of these times is news in this tab and gets a message. All others are known without one, whether they come from another device, an import or last month. So no device has to claim, collect or confirm anything. An answer that is lost, repeated or read by another device changes nothing: the next one says the same.
 
 A save is looked at once, by the first answer that was asked for after it. If that answer comes late, a streak that has ended since is not announced.
 
-If a page is closed or reloaded before the message appears, that message is lost but the achievement stays. The same can happen if two devices save at the same moment and an achievement needs both saves. If their saves begin in the very same microsecond, nothing tells them apart, and both devices show the message.
+If a page is closed or reloaded before the message appears, that message is lost but the achievement stays. If two devices save at the same moment and an achievement needs both saves, the one that is saved last shows the message. If their saves begin in the very same microsecond, nothing tells them apart, and both show it.
 
 ### Existing students
 
-Nothing is filled in for the past. Ratings and tasks keep only their latest change, so earlier days are missing, and the local date of older records is unknown. A rebuilt history would show wrong streaks. Counting starts with the first study activity after the migration, and the app says so.
+No study day is filled in for the past. Ratings and tasks keep only their latest change, so earlier days are missing, and the local date of older records is unknown. A rebuilt history would show wrong streaks. Counting starts with the first study activity after the migration, and the app says so.
 
-The first summary records what the student has already achieved, with the times of those earlier saves. None of them was made by the open page, so nothing old is announced.
+What a student has already achieved is recorded by the migration itself, with the times of those earlier saves. Otherwise the first change after it would look as if it had reached all of that. No save of an open page has one of these times, so nothing old is announced.
 
 ## Security
 
 | Rule | How |
 | --- | --- |
 | No client writes | Clients still have no insert, update or delete on either table |
-| Own account only | Every function takes the account from `auth.uid()`. None accepts an account ID from outside. The triggers for study days ignore a row whose owner isn't the signed-in student |
+| Own account only | Every function takes the account from `auth.uid()`. None accepts an account ID from outside. The triggers ignore a row whose owner isn't the signed-in student |
 | Least privilege | Private functions that write run as their owner with an empty `search_path`. Everyone's execute right is withdrawn. `authenticated` gets the entry point, guests get nothing |
 | Input | None. A client can influence only the zone in the header, and with it the date by at most one day. It can't set the time of an achievement |
 
@@ -128,7 +178,7 @@ v1.2.4 and v1.2.5 don't call the new function, and their saves work as before. v
 
 ## Cost
 
-Each account gets one small row a day. A save that counts takes about 1 to 2 ms longer. Changes that can take an achievement away work out all achievements first, see [the measured times](VALIDATION.md#waiting). The app asks for the summary when it opens, after each save that can count as study, when the date or time zone of the device changes, and when the student returns after a while. While the summary fails, a visible page asks again once a minute.
+Each account gets one small row a day and one for each achievement. With 300 outcomes, a change that takes part in recording took 2 to 6 ms longer than in v1.2.5. In a very large workspace it was mostly 10 to 15 ms. Everything else takes as long as before, see [the measurements](VALIDATION.md#cost-of-recording). After a large import PostgreSQL can believe for a while that the tables are still small, and [the calculation](VALIDATION.md#two-defects-of-our-own) is written so that this doesn't slow it down. The app asks for the summary when it opens, after each save that can count as study, when the date or time zone of the device changes, and when the student returns after a while. While the summary fails, a visible page asks again once a minute.
 
 ## Applying it to production
 
@@ -147,13 +197,13 @@ Only the owner does this, after approving the migration. Each step needs the one
    npx.cmd supabase db push --dry-run
    ```
 
-4. Apply it and confirm when it asks. Never add `--include-seed`. If a table stays busy for 1 second, it stops with an error and changes nothing. Then go back to step 3:
+4. Apply it and confirm when it asks. Never add `--include-seed`. It runs as one transaction, so an error changes nothing. A tool that ran its statements one by one would be stopped before the first change. It takes all six tables at once or none, so it never keeps one while it waits for another. Saves wait while it runs, which took between 0.2 and 2.4 seconds in rehearsals with 100 students. If the tables stay busy for 5 seconds, it stops with an error. Then go back to step 3:
 
    ```powershell
    npx.cmd supabase db push
    ```
 
-5. Check with a read-only query that there are 23 migrations, 11 new triggers and no unexpected change in policies or records.
+5. Check with a read-only query that there are 23 migrations, 12 new triggers and no unexpected change in policies or records. New rows are in `user_milestones` only.
 6. Merge v1.2.6. Students get it through "Update now", as always.
 7. Make a new backup. A backup can only be restored to a project with the same migrations.
 
@@ -163,7 +213,7 @@ Students can keep working during all of this. Between steps 4 and 6 their study 
 
 [undo-study-streaks.sql](../../../supabase/ops/undo-study-streaks.sql) removes the triggers and functions in one transaction. Run the whole file in the project's SQL editor. The app goes back to the behaviour of v1.2.5 by itself. The recorded days and achievements stay, together with the column and the index, which are harmless.
 
-While the script waits for a busy table, saves to it wait too. It therefore gives up after 1 second for each of the five tables and changes nothing. Run it again then. Running it twice changes nothing more.
+It takes all six tables at once or none, so students can go on working while it waits. If the tables stay busy for 5 seconds, it gives up and changes nothing. Run it again then. Running it twice changes nothing more.
 
 ## Bringing it back
 
@@ -180,6 +230,6 @@ The migration history still lists the migration after an undo, so `db push` woul
 4. Let CI run it. There the copy runs directly after the original, on an empty database. That works because every statement can run again.
 5. Apply it like the first one, with `db push --dry-run` and `db push`. The dry run must name this one file.
 
-All study days and achievements from before the undo are still there and count at once. Work done in between adds no study day, because its date was never recorded, so a streak can have a gap. Achievements reached in between are recorded with the times of their saves and without a message.
+All study days and achievements from before the undo are still there and count at once. Work done in between adds no study day, because its date was never recorded, so a streak can have a gap. Achievements reached in between are recorded by the copy, with the times of their saves and without a message.
 
 Both paths were rehearsed on the local database, see [the checks](VALIDATION.md).

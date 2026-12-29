@@ -29,20 +29,20 @@ If the list arrives late, a streak that has ended since is not announced. A dead
 
 An achievement stays on the list when it is lost. Rating an outcome down and up again, or adding an outcome to a finished chapter and finishing it again, doesn't repeat it.
 
-It also stays if no device has asked for it yet. Before a rating is reversed, a paper deleted, a subject archived or the syllabus changed, the database records what has been reached. A chapter that is completed by deleting or moving its last open outcome joins the list with the time of that change, without a message.
+It is recorded together with the save that reaches it, whether or not a device ever asks for the list. So it also stays if the rating is reversed, the paper deleted, the subject archived or the syllabus changed a moment later. A chapter that is completed by deleting or moving its last open outcome joins the list with the time of that change, without a message.
 
 ## The account's list
 
-The database works the achievements out from the saved records and keeps the list for the account. `study_summary` adds what is new and returns the whole list, with the streaks. Reading uses nothing up: every device gets the same answer, however often it asks, and knows from the times which achievements are its own.
+The database keeps the list for the account. Whenever a save could change what has been reached, it works that out from the saved records as the last step of the save and adds what is new. `study_summary` returns the whole list, with the streaks. Reading uses nothing up: every device gets the same answer, however often it asks, and knows from the times which achievements are its own.
 
-If an answer is lost, the next one brings the message. The app asks again after the next study save, when the student comes back to it, and once a minute while the last answer failed and the page is visible. Saving never waits for any of this.
+If an answer is lost, the next one brings the message. The app asks again after the next study save, when the student comes back to it, and once a minute while the last answer failed and the page is visible. Saving never waits for a message or for the list to load.
 
 The browser also keeps a list, under `study-buddy-hub:achievements:<account ID>`. It dates from v1.2.5 and holds counts, record IDs and times, no names or other study content. It is never sent to the server. Today it does two things:
 
 - It remembers what v1.2.5 already celebrated in this browser.
 - It takes the place of the account's list if the database doesn't have the function yet. The app then works out the achievements itself, by the same rules and without streaks, and each browser has its own list.
 
-**Limits.** If the page is closed or reloaded before the message appears, the message is left out. The same happens if the answer to the save itself is lost, because the app then has to treat it as failed. It can also happen when saves of two devices overlap and the achievement needs both. If two devices save in the very same microsecond, both show the message. So a message isn't guaranteed to appear exactly once. The achievement itself is stored once for the account in all these cases. One [rare limit](releases/v1.2.6/MIGRATION.md#before-something-changes) is left: recording it can fail at the very moment at which its evidence is changed.
+**Limits.** If the page is closed or reloaded before the message appears, the message is left out. The same happens if the answer to the save itself is lost, because the app then has to treat it as failed. If saves of two devices overlap and the achievement needs both, the device whose save is stored last shows the message. If they save in the very same microsecond, both do. So a message isn't guaranteed to appear exactly once. The achievement itself is stored once for the account in all these cases. Some [rare limits](releases/v1.2.6/MIGRATION.md#if-recording-fails) are left if the database can't record an achievement when it is reached. The next save or look at the list makes up for it, but by then the evidence can be gone, or the time can be that of another change.
 
 ## Study streaks
 
