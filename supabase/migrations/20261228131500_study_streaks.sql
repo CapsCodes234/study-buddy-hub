@@ -155,6 +155,7 @@ declare
   this_commit text := statement_timestamp()::text;
   today date;
   in_turn boolean;
+  work_subject uuid;
 begin
   -- Only the student's own work. Imports of an earlier backup use version 8 operation IDs, the app's saves version 4.
   -- And one try for each change: if it fails, its other rows don't wait as well.
@@ -166,9 +167,10 @@ begin
     -- A stored day stays, whatever happens to the work. Then there is nothing to decide, and no turn to wait for.
     if exists (select from public.activity_events
       where user_id = new.user_id and event_type = 'study_day' and study_date = today) then return null; end if;
-    -- What deciding and adding a day needs of the tables. Waiting for it now keeps the turn free for others.
-    lock table public.user_subjects, public.custom_syllabus_nodes, public.syllabus_nodes, public.user_syllabus_progress,
-      public.paper_attempts, public.calendar_events in access share mode;
+    -- The other tables that this kind of work needs. Waiting for them now keeps the turn free for others. What only another kind
+    -- of work needs is left alone here and below, so it can't cost the day if something has locked it.
+    if new.user_subject_id is not null then lock table public.user_subjects in access share mode; end if;
+    if tg_argv[0] = 'rating' then lock table public.custom_syllabus_nodes, public.syllabus_nodes in access share mode; end if;
     lock table public.activity_events in row exclusive mode;
   exception when others then
     raise warning 'Study day not recorded: % %', sqlstate, sqlerrm;
@@ -179,27 +181,32 @@ begin
   -- If the turn didn't come, the day is judged by what can be seen now. It isn't lost because other changes take too long.
   begin
     set local lock_timeout = '500ms';
-    insert into public.activity_events (user_id, event_type, entity_type, entity_id, study_date)
-    select new.user_id, 'study_day', tg_argv[0], new.id, today
-    from (
-      select rating.user_subject_id from public.user_syllabus_progress rating
+    -- The work has to be there still, as this change leaves it.
+    if tg_argv[0] = 'rating' then
+      select rating.user_subject_id into work_subject from public.user_syllabus_progress rating
       left join public.custom_syllabus_nodes own on own.id = rating.custom_syllabus_node_id and own.user_id = rating.user_id
         and own.user_subject_id = rating.user_subject_id and own.deleted_at is null
       left join public.syllabus_nodes shared on shared.id = rating.syllabus_node_id
-      where tg_argv[0] = 'rating' and rating.id = new.id and rating.deleted_at is null and rating.confidence_status is not null
+      where rating.id = new.id and rating.deleted_at is null and rating.confidence_status is not null
         -- An outcome rather than a chapter.
-        and 'learning_outcome' in (own.node_type, shared.node_type)
-      union all
-      select user_subject_id from public.paper_attempts where tg_argv[0] = 'paper' and id = new.id and deleted_at is null
-      union all
-      select user_subject_id from public.calendar_events
-      where tg_argv[0] = 'task' and id = new.id and deleted_at is null and completed_at is not null
-    ) work
-    -- Only work on something the student still studies. A task needs no subject.
-    where ((tg_argv[0] = 'task' and work.user_subject_id is null) or exists (select from public.user_subjects
-        where id = work.user_subject_id and user_id = new.user_id and deleted_at is null and not is_archived))
-      and not exists (select from public.activity_events
-        where user_id = new.user_id and event_type = 'study_day' and study_date = today);
+        and 'learning_outcome' in (own.node_type, shared.node_type);
+    elsif tg_argv[0] = 'paper' then
+      select user_subject_id into work_subject from public.paper_attempts where id = new.id and deleted_at is null;
+    else
+      select user_subject_id into work_subject from public.calendar_events
+      where id = new.id and deleted_at is null and completed_at is not null;
+    end if;
+    if not found then return null; end if;
+    -- And it has to belong to something the student still studies. Only a task needs no subject.
+    if work_subject is not null then
+      perform from public.user_subjects
+      where id = work_subject and user_id = new.user_id and deleted_at is null and not is_archived;
+      if not found then return null; end if;
+    end if;
+    insert into public.activity_events (user_id, event_type, entity_type, entity_id, study_date)
+    select new.user_id, 'study_day', tg_argv[0], new.id, today
+    where not exists (select from public.activity_events
+      where user_id = new.user_id and event_type = 'study_day' and study_date = today);
     if not found then return null; end if;
   exception when others then
     -- Motivation is optional. The student's work is saved in any case.
@@ -222,6 +229,8 @@ begin
     on conflict (user_id, milestone_code) do nothing;
   exception when others then
     raise warning 'Achievements not recorded: % %', sqlstate, sqlerrm;
+    -- One try for each change. What else it has reached goes to the same table and would only wait as long again.
+    if sqlstate = '55P03' then perform set_config('study.recorded', this_commit, true); end if;
   end;
   return null;
 end;

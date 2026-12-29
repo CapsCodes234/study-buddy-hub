@@ -556,19 +556,39 @@ test('trouble with recording never stops the work', { timeout: 120_000 }, async 
     const next = await laptop.study(rate(n, 2, 'red'));
     assert.deepEqual(await recorded(observer, n), { [outcomesOf(1)]: rated, 'streak:7': next });
   });
-  await scene(t, 'a table that only the study day needs is locked as a whole: the achievements are recorded', { outcomes: [1, 2], days: 6 }, async n => {
-    await observer.run('begin; lock table public.calendar_events in access exclusive mode;');
-    const { refused, text, ms, rows: [rated] } = await laptop.step(rate(n, 1));
+  // Each save needs its own tables for its day and nothing else. Something that has locked another one can't cost it the day.
+  const elsewhere = {
+    'a rating': [n => rate(n, 1), ['paper_attempts', 'calendar_events']],
+    'a paper': [n => addPaper(n, 1), ['custom_syllabus_nodes', 'syllabus_nodes', 'user_syllabus_progress', 'calendar_events']],
+    'a finished task': [n => finishTask(n, 101), ['custom_syllabus_nodes', 'syllabus_nodes', 'user_syllabus_progress', 'paper_attempts']],
+    'a finished task without a subject': [n => finishTask(n, 1), ['user_subjects']],
+  };
+  for (const [name, [save, tables]] of Object.entries(elsewhere)) for (const table of tables)
+    await scene(t, `${name}, while ${table} is locked as a whole: the study day and its streak are recorded`, { outcomes: [1, 2], days: 6, tasks: [1, 101] }, async n => {
+      await observer.run(`begin; lock table public.${table} in access exclusive mode;`);
+      const { refused, ms, rows: [time] } = await laptop.step(save(n));
+      await observer.run('commit;');
+      assert.deepEqual([refused, Object.keys(await recordedDays(observer, n)).length, (await recorded(observer, n))['streak:7']], [undefined, 7, time]);
+      assert.ok(ms < 3_000, ms + ' ms');
+      // Only the other achievements are worked out from ratings, outcomes and papers together. They follow with a summary.
+      if (!name.includes('task') && /progress|attempts|custom/.test(table)) await laptop.run(summary);
+      await matches(n);
+    });
+  await scene(t, 'a finished task in a subject, while the subjects are locked as a whole: the next save on that date adds the day', { outcomes: [1, 2], days: 6, tasks: [101] }, async n => {
+    await observer.run('begin; lock table public.user_subjects in access exclusive mode;');
+    const { refused, text, ms } = await laptop.step(finishTask(n, 101));
     await observer.run('commit;');
     assert.match(text, /^(?!.*Achievements).*Study day not recorded: 55P03/);
-    assert.deepEqual([refused, await recorded(observer, n), Object.keys(await recordedDays(observer, n)).length], [undefined, { [outcomesOf(1)]: rated }, 6]);
+    assert.deepEqual([refused, await recorded(observer, n), Object.keys(await recordedDays(observer, n)).length], [undefined, {}, 6]);
     assert.ok(ms < 3_000, ms + ' ms');
+    const next = await laptop.study(rate(n, 2, 'red'));
+    assert.deepEqual(await recorded(observer, n), { 'streak:7': next });
   });
   await scene(t, 'the achievements are locked as a whole: the day is recorded, and a summary adds the rest', { outcomes: [1, 2], days: 6 }, async n => {
     await observer.run(lock);
     const { refused, warnings, ms, rows: [rated] } = await laptop.step(rate(n, 1));
     await observer.run('commit;');
-    assert.deepEqual([refused, warnings, await recorded(observer, n), Object.keys(await recordedDays(observer, n)).length], [undefined, 2, {}, 7]);
+    assert.deepEqual([refused, warnings, await recorded(observer, n), Object.keys(await recordedDays(observer, n)).length], [undefined, 1, {}, 7]);
     assert.ok(ms < 3_000, ms + ' ms');
     t.diagnostic(`the achievements are locked as a whole: ${ms} ms`);
     await laptop.run(summary);
