@@ -53,7 +53,7 @@ Triggers were chosen over changes to the three write paths because papers have n
 
 Two kinds of save are left out. Imports of an earlier backup give every record an operation ID that is a version 8 UUID, while the app's own saves use random version 4 IDs. Changes made without the student's own sign-in, such as administration or a restore, have no `auth.uid()`.
 
-A problem never blocks the study work. If the day can't be added, the save goes through and the database log gets a warning. The next study save on that date adds it. If there is none, the day stays missing. So a study day isn't guaranteed for every save. [This table](#if-recording-fails) shows what can go wrong.
+An error in this part doesn't undo the study work. If the day can't be added, the save goes through and the database log gets a warning. The next study save on that date adds it. If there is none, the day stays missing. So a study day isn't guaranteed for every save. What else can go wrong, also when the whole change is cancelled, is explained [below](#waiting).
 
 ### Dates and time zones
 
@@ -132,11 +132,13 @@ The lock is the last one a change takes that another change of the student can h
 | A change waits for | At most | If it takes longer |
 | --- | --- | --- |
 | its turn | 3 seconds, for all changes before it together | The day is judged by what can be seen then. Achievements follow later |
-| each table that a new study day needs, if something has locked it as a whole | 1 second | No study day. Achievements are recorded all the same |
-| the table of achievements, if something has locked it as a whole | half a second, twice for the first save of a date | The day is stored. Achievements follow later |
+| a table that its study day needs, if something has locked it as a whole | 1 second | No study day. Achievements are recorded, unless they need the same table |
+| a table that its achievements need, if something has locked it as a whole | half a second | The day is stored, unless it needs the same table. Achievements follow later |
 | the account itself, if somebody is just deleting it | half a second | Neither a day nor achievements |
 
-It tries once for all of its rows. These limits belong to single waits, because PostgreSQL applies `lock_timeout` to each lock anew. They don't limit the time of a change as a whole: waits can add up, and the work itself takes time too. The time limit for a request doesn't cover this step either, because PostgreSQL stops that clock before it commits.
+It tries once for all of its rows. For its day, a save needs the table of study days and those of its own subject and outcome, and no others. So something that has locked the papers can't cost a rating its study day. Achievements are worked out from subjects, outcomes, ratings and papers together, so each of these tables can delay them.
+
+These limits belong to single waits, because PostgreSQL applies `lock_timeout` to each lock anew. They don't limit the time of a change as a whole: waits can add up, and the work itself takes time too. The time limit for a request doesn't cover this step either, because PostgreSQL stops that clock before it commits.
 
 A turn normally takes milliseconds, see [the measured times](VALIDATION.md#cost-of-recording). Still, three seconds can pass in ordinary use. The wait covers the whole queue, so many changes of one account at the same moment, a very large workspace, a busy server or a slow disk can use them up. How often that happens in production isn't known.
 
@@ -150,7 +152,7 @@ Each account has its own lock, so students never wait for each other here.
 
 A change that is refused, undone or cancelled takes its recording with it. If only the recording fails, the change is saved and the database log gets a warning. If it had its turn, it also keeps its place in the order, because the lock stays until the change is visible. What is missing and still true is added later: a day by the next study save on that date, a streak by the next new study day, any other achievement by the next change that takes part. A summary adds all achievements. Four limits remain. The alternative would be to refuse the student's work.
 
-**A study day can be missing.** That happens if adding it fails and no other study save follows on that date. Adding it fails when one of the tables it needs is locked as a whole for more than a second, or when somebody is just deleting the account. The second case matters only if the deletion is then undone.
+**A study day can be missing.** That happens if adding it fails and no other study save follows on that date. Adding it fails when [one of the tables it needs](#waiting) is locked as a whole for more than a second, or when somebody is just deleting the account. The second case matters only if the deletion is then undone.
 
 **An achievement can be lost.** That needs two things: recording fails when it is reached, and its evidence is removed before anything makes up for the failure. v1.2.6 asks for a summary after every study save. Older versions never ask, so there it takes the next change. A streak can't be lost this way, because its days stay.
 
@@ -212,7 +214,7 @@ v1.2.4 and v1.2.5 don't call the new function, and their saves work as before. v
 
 ## Cost
 
-Each account gets one small row a day and one for each achievement. With 300 outcomes, a change that takes part in recording typically took 1 to 4 ms longer than in v1.2.5. In a very large workspace it was 4 to 15 ms, and 40 ms for the deletion of a subject with 1,250 outcomes. Everything else takes about as long as before, see [the measurements](VALIDATION.md#cost-of-recording). After a large import PostgreSQL can believe for a while that the tables are still small. [The calculation](VALIDATION.md#defects-of-our-own) is written to steer it away from the plans that become slow then. That worked in every state that was tried, but it isn't a guarantee for every plan. The app asks for the summary when it opens, after each save that can count as study, when the date or time zone of the device changes, and when the student returns after a while. While the summary fails, a visible page asks again once a minute.
+Each account gets one small row a day and one for each achievement. With 300 outcomes, a change that takes part in recording typically took 1 to 4 ms longer than in v1.2.5. In a very large workspace it was 6 to 11 ms, and about 30 ms for the deletion of a subject with 1,250 outcomes. Everything else takes about as long as before, see [the measurements](VALIDATION.md#cost-of-recording). After a large import PostgreSQL can believe for a while that the tables are still small. [The calculation](VALIDATION.md#defects-of-our-own) is written to steer it away from the plans that become slow then. That worked in every state that was tried, but it isn't a guarantee for every plan. The app asks for the summary when it opens, after each save that can count as study, when the date or time zone of the device changes, and when the student returns after a while. While the summary fails, a visible page asks again once a minute.
 
 ## Applying it to production
 
@@ -231,7 +233,7 @@ Only the owner does this, after approving the migration. Each step needs the one
    npx.cmd supabase db push --dry-run
    ```
 
-4. Apply it and confirm when it asks. Never add `--include-seed`. It runs as one transaction, so an error changes nothing. A tool that ran its statements one by one would be stopped before the first change. It takes all six tables at once or none, so it never keeps one while it waits for another. Saves wait while it runs, which took between 0.2 and 2.1 seconds in rehearsals with 100 students. If the tables stay busy for 5 seconds, it stops with an error. Then go back to step 3:
+4. Apply it and confirm when it asks. Never add `--include-seed`. It runs as one transaction, so an error changes nothing. A tool that ran its statements one by one would be stopped before the first change. It takes all six tables at once or none, so it never keeps one while it waits for another. Saves wait while it runs, which took between 0.3 and 2.3 seconds in rehearsals with 100 students. If the tables stay busy for 5 seconds, it stops with an error. Then go back to step 3:
 
    ```powershell
    npx.cmd supabase db push
