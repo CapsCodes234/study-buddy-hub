@@ -9,6 +9,7 @@ import { SubjectSelectionGate } from '@/components/subjects/SubjectSelectionGate
 import { AuthLoadingScreen } from '@/components/auth/AuthLoadingScreen';
 import { Button } from '@/components/ui/button';
 import { useCelebrations } from '@/features/achievements/useCelebrations';
+import { useStreaks } from '@/features/streaks/useStreaks';
 import { useAuth } from '@/features/auth/useAuth';
 import { useResolvedSubjects } from '@/features/subjects/useResolvedSubjects';
 import { useArchivedUserSubjects } from '@/features/subjects/useUserSubjects';
@@ -101,7 +102,10 @@ export default function Index() {
   useEffect(() => { setDeniedUser(restricted ? userId : ''); }, [restricted, userId]);
   const loaded = !!(profile && selections && !study.missing);
   const available = loaded && !restricted;
-  useCelebrations(available && !failed && !pending, { user: userId, subjects, topics, data: study.data });
+  const settled = available && !failed && !pending;
+  // Optional and asked for last, so it never delays the workspace.
+  const { answer } = useStreaks(userId, settled);
+  useCelebrations(settled, { user: userId, subjects, topics, data: study.data }, answer);
   const picking = !subjects.length && (pathname === '/' || /^\/exams\/?$/.test(pathname));
   const title = restricted ? undefined : subjects.find(subject => subject.id === pathname.split('/')[1])?.name;
   useEffect(() => {
@@ -145,7 +149,7 @@ export default function Index() {
   }
 
   return <div className="min-h-screen bg-background">
-    {!restricted && <Header subjects={subjects} />}
+    {!restricted && <Header user={userId} subjects={subjects} />}
     <main id="workspace" tabIndex={-1} className="mx-auto max-w-7xl space-y-6 px-4 py-6 focus:outline-none sm:px-6 sm:py-8 lg:px-8">
       {(failed || offline) && <WorkspaceNotice failure={offline ? 'offline' : failure} open={available}
         refreshing={refreshing} onRetry={() => void refresh()} onSignIn={() => void signInAgain()} />}

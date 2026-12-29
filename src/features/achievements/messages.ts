@@ -24,6 +24,14 @@ const paperNotes: Record<number, string> = {
   25: 'That’s serious exam practice. Well done.',
 };
 
+const streakNotes: Record<number, string> = {
+  7: 'You’re building a consistent study habit!',
+  14: 'Two weeks of steady work.',
+  30: 'A whole month. Regular study is part of your routine now.',
+  60: 'Two months of showing up for yourself.',
+  100: 'A hundred days in a row. Remarkable dedication.',
+};
+
 const short = (name: string) => name.length > 60 ? name.slice(0, 59).trimEnd() + '…' : name;
 
 function chapter(name: string, deadline: DeadlineResult, random: () => number): Celebration {
@@ -38,17 +46,19 @@ function full(item: Achievement, deadline: DeadlineResult, random: () => number)
   if (item.kind === 'subject') return { icon: '🏆', title: short(item.name) + ' Mastered!', description: 'You rated every outcome in this subject confident.' };
   if (item.kind === 'chapter') return chapter(short(item.name), deadline, random);
   if (item.kind === 'papers') return { icon: '📝', title: item.count === 1 ? 'First past paper marked!' : item.count + ' past papers marked!', description: paperNotes[item.count] };
+  if (item.kind === 'streak') return { icon: '🔥', title: item.count + '-day study streak!', description: streakNotes[item.count] };
   return { icon: '⭐', title: item.count === 1 ? 'Your first confident outcome!' : item.count + ' confident outcomes!', description: outcomeNotes[item.count] };
 }
 
 function brief(item: Achievement, deadline: DeadlineResult) {
   if (item.kind === 'subject') return short(item.name) + ' mastered';
   if (item.kind === 'chapter') return short(item.name) + ' completed' + (deadline === 'early' ? ' ahead of schedule' : deadline === 'on time' ? ' on time' : '');
+  if (item.kind === 'streak') return 'a ' + item.count + '-day streak';
   const thing = item.kind === 'papers' ? 'past paper' : 'confident outcome';
   return item.count === 1 ? 'your first ' + thing : item.count + ' ' + thing + 's';
 }
 
-const order: Achievement['kind'][] = ['subject', 'chapter', 'papers', 'outcomes'];
+const order: Achievement['kind'][] = ['subject', 'chapter', 'streak', 'papers', 'outcomes'];
 
 /** One message for everything that was earned together. Of several counts, only the highest is worth saying. */
 export function celebrate(items: Achievement[], deadlineOf: (chapter: string) => DeadlineResult, random = Math.random): Celebration | null {

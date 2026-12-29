@@ -266,6 +266,18 @@ describe('loading the profile', () => {
     expect(client.getQueryCache().findAll({ queryKey: ['profile', 'first'] })).toEqual([]);
   });
 
+  it('takes the streaks of the account that leaves along, also those still on their way', async () => {
+    await start(row);
+    let answer: (days: number) => void;
+    client.setQueryData(['streaks', 'first', 'yesterday'], 5);
+    const pending = client.fetchQuery({ queryKey: ['streaks', 'first', 'today'], queryFn: () => new Promise(done => { answer = done; }) }).catch(() => undefined);
+    await act(async () => { await supabase.auth.signInWithPassword({ email: 'second@example.com', password: 'Fixture-only-1' }); });
+    expect(client.getQueryCache().findAll({ queryKey: ['streaks'] })).toEqual([]);
+    answer(6);
+    await pending;
+    expect(client.getQueryCache().findAll({ queryKey: ['streaks'] })).toEqual([]);
+  });
+
   it.each([['between the two attempts', serverError], ['during a pending request', after(5_000, row)]] as [string, Answer][],
   )('shows only the new account after a switch %s', async (_, first) => {
     const names: (string | null | undefined)[] = [];

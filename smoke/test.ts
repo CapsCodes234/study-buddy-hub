@@ -12,6 +12,14 @@ export const test = base.extend<{ uncaught: void }>({
 });
 export { expect };
 
+/** The message about something that was just achieved. */
+export const celebration = (page: Page) => page.locator('[data-sonner-toast].celebration');
+/** Counts them once, after a moment. An expectation that keeps trying would wait until a message has gone, and pass. */
+export async function messages(page: Page, count: number) {
+  await page.waitForTimeout(700);
+  expect(await celebration(page).count()).toBe(count);
+}
+
 export const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 
 /** Opens the app as a returning student unless told otherwise. */

@@ -1,5 +1,6 @@
-import { dayDistance, type Workspace } from '@/features/study/model';
+import { dayDistance, type Topic, type Workspace } from '@/features/study/model';
 import { byChapter } from '@/features/study/stages';
+import type { Times } from './ledger';
 
 /**
  * What a student can achieve, worked out from saved records only.
@@ -12,30 +13,43 @@ export const paperMilestones = [1, 5, 10, 25];
 
 type Count<Kind> = { code: string; kind: Kind; count: number };
 type Whole<Kind> = { code: string; kind: Kind; id: string; name: string };
-export type Achievement = Count<'outcomes'> | Count<'papers'> | Whole<'chapter'> | Whole<'subject'>;
+export type Achievement = Count<'outcomes'> | Count<'streak'> | Count<'papers'> | Whole<'chapter'> | Whole<'subject'>;
 
 type Records = Pick<Workspace, 'subjects' | 'topics' | 'data'>;
 
-/** Every achievement the records satisfy now. The codes hold numbers and record IDs, never names. */
-export function achieved({ subjects, topics, data }: Records): Achievement[] {
-  const found: Achievement[] = [];
-  const confident = topics.filter(topic => topic.status === 'Green').length;
-  const marked = data.attempts.filter(row => row.score !== null).length;
-  for (const count of outcomeMilestones) if (confident >= count) found.push({ code: 'outcomes:' + count, kind: 'outcomes', count });
-  for (const count of paperMilestones) if (marked >= count) found.push({ code: 'papers:' + count, kind: 'papers', count });
+/**
+ * What the records show now, each with the time of the save that earned it. The database works out the same in
+ * private.reached_milestones and adds streaks. This is for a server without it. Change both together.
+ */
+export function achieved({ subjects, topics, data }: Records): Times {
+  const found: Times = {};
+  // Oldest first. An outcome that isn't rated confident has no time and comes before all others.
+  const times = (rows: Topic[]) => rows.map(({ status, progress }) =>
+    status === 'Green' ? progress.last_reviewed_at ?? progress.created_at : '').sort();
+  const count = (kind: string, goals: number[], all: string[]) => {
+    for (const goal of goals) if (all.length >= goal) found[kind + ':' + goal] = all[goal - 1];
+  };
+  const complete = (code: string, rows: Topic[]) => {
+    const all = times(rows);
+    if (all[0]) found[code] = all[all.length - 1];
+  };
+  count('outcomes', outcomeMilestones, times(topics).filter(time => time));
+  count('papers', paperMilestones, data.attempts.filter(row => row.score !== null).map(row => row.created_at).sort());
   for (const [id, rows] of byChapter(topics)) {
     // An outcome without a chapter stands under its own ID and isn't a chapter.
-    if (id !== rows[0].id && rows.every(topic => topic.status === 'Green')) {
-      found.push({ code: 'chapter:' + id, kind: 'chapter', id, name: rows[0].mainTopic });
-    }
+    if (id !== rows[0].id) complete('chapter:' + id, rows);
   }
-  for (const subject of subjects) {
-    const rows = topics.filter(topic => topic.subjectId === subject.id);
-    if (rows.length && rows.every(topic => topic.status === 'Green')) {
-      found.push({ code: 'subject:' + subject.userSubjectId, kind: 'subject', id: subject.userSubjectId, name: subject.name });
-    }
-  }
+  for (const subject of subjects) complete('subject:' + subject.userSubjectId, topics.filter(topic => topic.subjectId === subject.id));
   return found;
+}
+
+/** The achievement behind a code, with the name from the records. Null if they don't hold it any more. */
+export function describe(code: string, { subjects, topics }: Pick<Records, 'subjects' | 'topics'>): Achievement | null {
+  const [kind, value] = code.split(':');
+  if (kind === 'outcomes' || kind === 'papers' || kind === 'streak') return { code, kind, count: Number(value) };
+  const name = kind === 'chapter' ? topics.find(topic => topic.chapterId === value)?.mainTopic
+    : kind === 'subject' ? subjects.find(subject => subject.userSubjectId === value)?.name : undefined;
+  return name ? { code, kind: kind as 'chapter' | 'subject', id: value, name } : null;
 }
 
 export type DeadlineResult = 'early' | 'on time' | 'late' | 'none';

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { supabase } from '@/integrations/supabase/client';
 import { checked } from './syllabus';
 import { dateKey, isDateKey, marksPercentage, StudyError, type Attempt, type CalendarEvent, type Component } from './model';
+import { inZone } from './useToday';
 
 export const sessions = {
   feb_mar: 'Feb/Mar', may_jun: 'May/June', oct_nov: 'Oct/Nov', other: 'Specimen / other',
@@ -53,7 +54,7 @@ export function attemptInput(row: Attempt): PaperInput {
 }
 
 export function savePaper(user: string, subject: string, input: PaperInput, operation: string,
-  current?: Attempt, plan?: CalendarEvent) {
+  current?: Attempt, plan?: CalendarEvent): Promise<{ created_at: string } | null> {
   const value = validatePaper(input);
   if (value.score === null) {
     if (current) throw new StudyError('A saved attempt must have a mark.');
@@ -75,13 +76,13 @@ export function savePaper(user: string, subject: string, input: PaperInput, oper
     p_score: value.score, p_max_marks: value.maximum, p_duration_minutes: value.duration,
     p_notes: value.notes,
   }));
-  return checked(supabase.from('paper_attempts').insert({
+  return checked(inZone(supabase.from('paper_attempts').insert({
     user_id: user, user_subject_id: subject, client_operation_id: plan?.id ?? operation,
     custom_component_id: value.componentId, component_name_snapshot: value.name,
     paper_year: value.year, session: value.session, variant: value.variant || null,
     attempt_date: value.date, score: value.score, max_marks: value.maximum,
     duration_minutes: value.duration, notes: value.notes,
-  }));
+  }).select('created_at').single()));
 }
 
 export function removeAttempt(row: Attempt) {

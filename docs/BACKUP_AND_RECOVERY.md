@@ -22,8 +22,10 @@ Backups go to `Study Buddy Hub backups` in your user folder, outside the reposit
 | --- | --- | --- |
 | Every week during the pilot | `npm run backup -- create` | Exports production, encrypts it, reads the file back and copies it. It needs no passphrase |
 | Before any hosted migration, account repair or data change | `npm run backup -- create` | Same. Don't continue unless it succeeds |
-| Any time | `npm run backup -- status` | Shows what needs attention: older than 7 days, damaged, no second copy, or not opened for a month |
-| **Owner,** every month | `npm run backup -- verify` | Opens the newest backup with your passphrase and checks every table |
+| **Owner,** after every `create` | `npm run backup -- verify` | Opens the new backup with your passphrase and checks every table |
+| Then, and any time | `npm run backup -- status` | Shows what needs attention: older than 7 days, damaged, no second copy, or the newest backup not yet opened |
+
+Status checks the newest backup by its exact content. That an earlier one opened says nothing about it, so status names both and asks you to verify the new one. Opening the second copy counts too: `npm run backup -- verify "E:\Study Buddy Hub backups\<file>"`. Before a migration, continue only when status lists nothing to do.
 
 An app update without database changes doesn't need a fresh backup. Put the weekly run in your calendar. An automatic task would fail without telling you whenever Docker is closed or the CLI is signed out.
 

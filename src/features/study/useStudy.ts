@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { cancelStreaks, refreshStreaks } from '@/features/streaks/useStreaks';
 import { oneRetry, read, type Query } from '@/lib/recovery';
 import { StudyError, studyError, type ActiveSubject, type StudyData } from './model';
 
@@ -86,6 +87,9 @@ export function useStudy(user: string, subjects: ActiveSubject[]) {
   };
 }
 
+/** Where work that counts as study is saved. */
+const studied: (keyof StudyData)[] = ['progress', 'attempts', 'events'];
+
 export function useSave(user: string) {
   const client = useQueryClient();
   const [error, setError] = useState('');
@@ -96,8 +100,13 @@ export function useSave(user: string) {
     pending.current = true;
     setBusy(true);
     setError('');
-    const refresh = () => Promise.all(tables.map(table =>
-      client.invalidateQueries({ queryKey: ['study', user, table] })));
+    const refresh = async () => {
+      const counts = tables.some(table => studied.includes(table));
+      // At once: a summary that was requested before the save must not arrive after it.
+      if (counts) cancelStreaks(client, user);
+      await Promise.all(tables.map(table => client.invalidateQueries({ queryKey: ['study', user, table] })));
+      if (counts) refreshStreaks(client, user);
+    };
     try {
       if (!navigator.onLine) throw new StudyError('You’re offline. Reconnect before saving.');
       const { data, error } = await supabase.auth.getSession();

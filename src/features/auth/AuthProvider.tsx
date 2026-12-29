@@ -103,6 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         client.removeQueries({ queryKey: ['profile', before] });
         client.removeQueries({ queryKey: ['study', before] });
         client.removeQueries({ queryKey: ['reminders', before] });
+        client.removeQueries({ queryKey: ['streaks', before] });
       }
       if (event === 'PASSWORD_RECOVERY') setRecovering(true);
       else if (!next || before !== after) setRecovering(false);

@@ -9,7 +9,6 @@ import { ConfidenceBar } from '@/components/study/Summary';
 import { CsvDialog } from '@/components/study/CsvDialog';
 import { TopicDialog, type TopicAction } from '@/components/study/TopicDialog';
 import { displayDate, normalize, stageOf, type SubjectWorkspace, type Topic } from '@/features/study/model';
-import { claimRating } from '@/features/achievements/claims';
 import { rateTopic } from '@/features/study/syllabus';
 import { useSave } from '@/features/study/useStudy';
 import { reveal } from '@/lib/reveal';
@@ -44,10 +43,7 @@ function useRating(row: Topic) {
     while (saved && next.current) {
       const sending = next.current;
       next.current = null;
-      const send = () => rateTopic({ ...row, progress }, sending);
-      saved = await save(['progress'], async () => {
-        progress = await (sending === 'confident' ? claimRating(row.node.user_id, row.id, send) : send());
-      });
+      saved = await save(['progress'], async () => { progress = await rateTopic({ ...row, progress }, sending); });
     }
     saving.current = false;
     next.current = null;

@@ -1,9 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { returningStudent, subjectRow, syllabus, uid, type Backend } from './backend';
-import { expect, phone, test, visit } from './test';
+import { celebration, expect, messages, phone, test, visit } from './test';
 
-const celebration = (page: Page) => page.locator('[data-sonner-toast].celebration');
 const rating = (page: Page, outcome: string) => page.getByLabel('Confidence for Outcome ' + outcome, { exact: false });
 const day = (offset: number) => {
   const date = new Date();
@@ -28,17 +27,17 @@ function student(deadline?: number) {
 }
 const saved = (backend: Backend, table: string) => backend.calls.filter(call => call.method === 'POST' && call.path.endsWith(table)).length;
 
-test('a chapter is celebrated once, after the save, and not again after a reload', async ({ page }) => {
-  const backend = await visit(page, '/physics/syllabus', { tables: student() });
+for (const studied of [[], null]) test('a chapter is celebrated once, after the save, and not again after a reload, ' + (studied ? 'with' : 'without') + ' the streak service', async ({ page }) => {
+  const backend = await visit(page, '/physics/syllabus', { tables: student(), studied });
   await expect(rating(page, '1.1 ')).toHaveValue('in_progress');
   await expect.poll(async () => (await ledger(page)).length).toBe(1);
-  await expect(celebration(page)).toHaveCount(0);
+  await messages(page, 0);
 
   let answer: () => void;
   backend.gate = new Promise(done => { answer = done; });
   await rating(page, '1.1 ').selectOption('confident');
   await expect(page.getByText('Saving…')).toBeVisible();
-  await expect(celebration(page)).toHaveCount(0);
+  await messages(page, 0);
   answer();
   await expect(celebration(page)).toContainText('Kinematics');
   // Announced politely, without taking the focus.
@@ -55,8 +54,7 @@ test('a chapter is celebrated once, after the save, and not again after a reload
   await rating(page, '1.1 ').selectOption('confident');
   await expect.poll(() => saved(backend, 'set_syllabus_progress')).toBe(3);
   await expect(page.getByText('Saving…')).toHaveCount(0);
-  await page.waitForTimeout(500);
-  await expect(celebration(page)).toHaveCount(0);
+  await messages(page, 0);
 });
 
 for (const [when, offset, text] of [['before', 3, 'You finished Kinematics ahead of schedule!'], ['on', 0, 'You completed Kinematics on time!'],
@@ -76,8 +74,7 @@ test('a failed rating is not celebrated', async ({ page }) => {
   backend.fails = request => request.url().endsWith('/set_syllabus_progress');
   await rating(page, '1.1 ').selectOption('confident');
   await expect(page.getByRole('alert')).toBeVisible();
-  await page.waitForTimeout(500);
-  await expect(celebration(page)).toHaveCount(0);
+  await messages(page, 0);
   backend.fails = () => false;
   await rating(page, '1.1 ').selectOption('confident');
   await expect(celebration(page)).toContainText('Kinematics');
@@ -107,7 +104,7 @@ test('marked papers count, planned papers and corrections do not', async ({ page
   };
   await log('');
   await expect(page.getByRole('heading', { name: 'Unmarked papers' })).toBeVisible();
-  await expect(celebration(page)).toHaveCount(0);
+  await messages(page, 0);
   // Marking the planned paper is the first one.
   await page.getByRole('button', { name: 'Review plan' }).click();
   await dialog.getByLabel('Mark scored').fill('41');
@@ -121,8 +118,7 @@ test('marked papers count, planned papers and corrections do not', async ({ page
   await dialog.getByRole('button', { name: 'Save attempt' }).click();
   await expect(page.getByText('43/60')).toBeVisible();
   for (let i = 0; i < 3; i++) await log('50');
-  await page.waitForTimeout(500);
-  await expect(celebration(page)).toHaveCount(0);
+  await messages(page, 0);
   await log('50');
   await expect(celebration(page)).toContainText('5 past papers marked!');
   expect(backend.tables.paper_attempts).toHaveLength(5);
@@ -132,8 +128,8 @@ test('a student who already has achievements sees none of them again', async ({ 
   await visit(page, '/');
   await expect(page.getByRole('heading', { name: 'Recent papers' })).toBeVisible();
   await expect.poll(async () => (await ledger(page))[0]?.value.codes).toEqual(expect.arrayContaining(['outcomes:50', 'papers:1']));
-  await expect(celebration(page)).toHaveCount(0);
-  // Only counts and record IDs are kept in the browser.
+  await messages(page, 0);
+  // Only counts, record IDs and times are kept in the browser.
   expect(JSON.stringify(await ledger(page))).not.toMatch(/Quadratics|Mathematics|student@|Sample/);
 });
 
@@ -148,7 +144,7 @@ test('a load that fails is not taken for an empty history', async ({ page }) => 
   backend.fails = () => false;
   await page.getByRole('button', { name: 'Retry' }).click();
   await expect.poll(async () => (await ledger(page))[0]?.value.codes).toContain('outcomes:1');
-  await expect(celebration(page)).toHaveCount(0);
+  await messages(page, 0);
 });
 
 for (const colorScheme of ['light', 'dark'] as const) test.describe('on a phone, ' + colorScheme, () => {

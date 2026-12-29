@@ -19,6 +19,7 @@ export type Database = {
           metadata: Json
           occurred_at: string
           source_operation_id: string | null
+          study_date: string | null
           user_id: string
         }
         Insert: {
@@ -30,6 +31,7 @@ export type Database = {
           metadata?: Json
           occurred_at?: string
           source_operation_id?: string | null
+          study_date?: string | null
           user_id: string
         }
         Update: {
@@ -41,6 +43,7 @@ export type Database = {
           metadata?: Json
           occurred_at?: string
           source_operation_id?: string | null
+          study_date?: string | null
           user_id?: string
         }
         Relationships: []
@@ -2054,6 +2057,7 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      study_summary: { Args: never; Returns: Json }
       update_calendar_event_if_version: {
         Args: {
           p_base_version: number

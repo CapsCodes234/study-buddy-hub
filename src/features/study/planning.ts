@@ -1,6 +1,8 @@
 import { supabase } from '@/integrations/supabase/client';
+import { noteSave } from '@/features/achievements/saves';
 import { checked } from './syllabus';
 import { dayDistance, isDateKey, StudyError, type CalendarEvent, type Reflection } from './model';
+import { inZone } from './useToday';
 
 export const eventTypes = { task: 'Task', assignment: 'Assignment', exam: 'Exam', mock: 'Mock exam', study: 'Study session', other: 'Reminder' } as const;
 export type EventKind = keyof typeof eventTypes;
@@ -49,7 +51,8 @@ export function inView(row: CalendarEvent, today: string, view: PlannerView) {
 
 export function completeEvent(row: CalendarEvent, done: boolean) {
   if (!canComplete(row)) throw new StudyError('Open the original activity to update it.');
-  return checked(supabase.rpc('set_planner_completion', { p_id: row.id, p_version: row.version, p_done: done }));
+  const saved = checked(inZone(supabase.rpc('set_planner_completion', { p_id: row.id, p_version: row.version, p_done: done })));
+  return done ? noteSave(saved, event => event?.completed_at) : saved;
 }
 
 export function eventTimes(input: PlanInput) {
